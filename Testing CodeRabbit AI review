@@ -24,3 +24,5 @@ flutter run -d <device_id>
 - Configure backend base URL and token storage in core APIs
 - Avoid committing secrets; environment-specific keys should be kept outside source
 
+Testing CodeRabbit AI review
+
