@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "317374729115",
+    "project_id": "bluepixels-erp-prod",
+    "storage_bucket": "bluepixels-erp-prod.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:317374729115:android:8a8eb98e2dd927fc20af3e",
+        "android_client_info": {
+          "package_name": "com.bluepixelsolutions.erp"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyASiwEWtRe3jGX7xCLrX3JC6Q_wYjVCgfc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -1,0 +1,23 @@
+/.dart_tool/
+/.packages
+/build/
+/.idea/
+/.vscode/
+*.iml
+*.log
+.DS_Store
+Thumbs.db
+
+# Android
+/android/.gradle/
+/android/local.properties
+/android/app/build/
+
+# iOS
+/ios/Pods/
+/ios/.generated/
+/ios/Flutter/flutter_export_environment.sh
+
+# Coverage and reports
+/coverage/
+
