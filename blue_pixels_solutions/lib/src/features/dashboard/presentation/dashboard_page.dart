@@ -14,8 +14,10 @@ import '../../properties/presentation/properties_screen.dart';
 import '../../tenants/presentation/tenant_list_page.dart';
 import '../../maintenance/presentation/work_order_list_page.dart';
 import '../../ui_samples/profile_settings_screen.dart';
+import '../../auth/presentation/start_gate.dart';
 
 class DashboardPage extends StatefulWidget {
+  final String tenantId;
   final String userName;
   final int companyId;
   final List<GroupMenu> menus;
@@ -23,6 +25,7 @@ class DashboardPage extends StatefulWidget {
   final Subscription? subscription;
   const DashboardPage({
     super.key,
+    required this.tenantId,
     required this.userName,
     required this.companyId,
     required this.menus,
@@ -69,17 +72,23 @@ class _DashboardPageState extends State<DashboardPage> {
       _menusError = null;
     });
     try {
-      final api = AuthApi();
+      final api = AuthApi(tenantId: widget.tenantId);
       final resp = await api.selectCompany(
         companyId: widget.companyId,
         userName: widget.userName,
         token: widget.token,
       );
-      setState(() => _menus = resp.groupedMenusList);
+      if (mounted) {
+        setState(() => _menus = resp.groupedMenusList);
+      }
     } catch (e) {
-      setState(() => _menusError = e.toString());
+      if (mounted) {
+        setState(() => _menusError = e.toString());
+      }
     } finally {
-      setState(() => _loadingMenus = false);
+      if (mounted) {
+        setState(() => _loadingMenus = false);
+      }
     }
   }
 
@@ -93,14 +102,21 @@ class _DashboardPageState extends State<DashboardPage> {
       final stored = await AppStorage.getCompanyId();
       final cid = stored ?? widget.companyId;
       final items = await api.getByCompanyId(companyId: cid, token: widget.token);
-      setState(() => _branches = items);
+      if (mounted) {
+        setState(() => _branches = items);
+      }
     } catch (e) {
-      setState(() => _branchesError = e.toString());
+      if (mounted) {
+        setState(() => _branchesError = e.toString());
+      }
     } finally {
-      setState(() => _loadingBranches = false);
+      if (mounted) {
+        setState(() => _loadingBranches = false);
+      }
     }
   }
 
+  // Computes the AppBar title based on current tab index.
   String _titleForIndex() {
     switch (_tabIndex) {
       case 1:
@@ -131,6 +147,8 @@ class _DashboardPageState extends State<DashboardPage> {
           ),
         ],
       ),
+      // Static bottom navigation.
+      // IndexedStack preserves each tab state while switching.
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tabIndex,
         onDestinationSelected: (i) {
@@ -250,11 +268,27 @@ class _DashboardPageState extends State<DashboardPage> {
               const Divider(),
               const ListTile(leading: Icon(Icons.person_outline), title: Text('Profile')),
               const ListTile(leading: Icon(Icons.settings_outlined), title: Text('Settings')),
-              const ListTile(leading: Icon(Icons.logout), title: Text('Logout')),
+              ListTile(
+                leading: const Icon(Icons.logout),
+                title: const Text('Logout'),
+                onTap: () async {
+                  Navigator.pop(context);
+                  await AppStorage.clearToken();
+                  await AppStorage.clearUserName();
+                  await AppStorage.clearCompanyId();
+                  await AppStorage.clearBranch();
+                  if (!context.mounted) return;
+                  Navigator.of(context).pushAndRemoveUntil(
+                    MaterialPageRoute(builder: (_) => StartGate(tenantId: widget.tenantId)),
+                    (route) => false,
+                  );
+                },
+              ),
             ],
           ),
         ),
       ),
+      // State-preserving content host for tab pages.
       body: IndexedStack(
         index: _tabIndex,
         children: [
@@ -266,7 +300,7 @@ class _DashboardPageState extends State<DashboardPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _simpleDashboard(context),
+                    _simpleDashboard(context), // Dashboard landing content
                   ],
                 ),
               ),
@@ -275,7 +309,7 @@ class _DashboardPageState extends State<DashboardPage> {
           const PropertiesScreen(),
           const TenantListPage(),
           const WorkOrderListPage(),
-          const ProfileSettingsScreen(),
+          ProfileSettingsScreen(tenantId: widget.tenantId),
         ],
       ),
     );

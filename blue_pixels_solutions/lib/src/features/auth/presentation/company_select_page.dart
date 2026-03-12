@@ -3,10 +3,12 @@ import '../domain/login_models.dart';
 import '../data/auth_api.dart';
 import '../../dashboard/presentation/dashboard_page.dart';
 import '../../../core/storage/app_storage.dart';
+import '../../../ui/widgets/footer_brand.dart';
 
 class CompanySelectPage extends StatefulWidget {
+  final String tenantId;
   final LoginResponse login;
-  const CompanySelectPage({super.key, required this.login});
+  const CompanySelectPage({super.key, required this.tenantId, required this.login});
   @override
   State<CompanySelectPage> createState() => _CompanySelectPageState();
 }
@@ -24,6 +26,7 @@ class _CompanySelectPageState extends State<CompanySelectPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
+      resizeToAvoidBottomInset: false,
       body: Stack(
         fit: StackFit.expand,
         children: [
@@ -64,6 +67,7 @@ class _CompanySelectPageState extends State<CompanySelectPage> {
                     const SizedBox(height: 16),
                     Text('Select Company', style: theme.textTheme.headlineSmall?.copyWith(color: Colors.white)),
                     const SizedBox(height: 16),
+                    // Dropdown populated from LoginResponse.userCompanies.
                     _CompanyDropdown(
                       companies: widget.login.userCompanies,
                       initialValue: _selectedCompanyId,
@@ -74,17 +78,21 @@ class _CompanySelectPageState extends State<CompanySelectPage> {
                       label: 'LOG IN',
                       onPressed: _selectedCompanyId == null ? null : () async {
                         try {
-                          final api = AuthApi();
+                          // Establish company context by calling selectCompany.
+                          final api = AuthApi(tenantId: widget.tenantId);
                           final resp = await api.selectCompany(
                             companyId: _selectedCompanyId!,
                             userName: widget.login.userName,
                             token: widget.login.token,
                           );
+                          // Persist companyId for StartGate auto-login.
                           await AppStorage.saveCompanyId(resp.companyId);
                           if (!context.mounted) return;
+                          // Navigate to the dashboard (IndexedStack).
                           Navigator.of(context).pushReplacement(
                             MaterialPageRoute(
                               builder: (_) => DashboardPage(
+                                tenantId: widget.tenantId,
                                 userName: widget.login.userName,
                                 companyId: resp.companyId,
                                 menus: resp.groupedMenusList,
@@ -94,6 +102,7 @@ class _CompanySelectPageState extends State<CompanySelectPage> {
                             ),
                           );
                         } catch (e) {
+                          // Present a short error message to the user on failures.
                           if (!context.mounted) return;
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(content: Text(e.toString())),
@@ -111,11 +120,7 @@ class _CompanySelectPageState extends State<CompanySelectPage> {
             left: 16,
             child: Text('EstateSuite', style: theme.textTheme.titleMedium?.copyWith(color: Colors.tealAccent)),
           ),
-          Positioned(
-            bottom: 16,
-            right: 16,
-            child: Text('© 2026. Developed by BLUE PIXELS SOLUTIONS FZE', style: theme.textTheme.labelSmall?.copyWith(color: Colors.white70)),
-          ),
+          const FooterBrand(),
         ],
       ),
     );

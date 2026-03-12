@@ -2,9 +2,12 @@ import 'package:flutter/material.dart';
 import '../../ui/widgets/sky_app_bar.dart';
 import '../../ui/widgets/white_card.dart';
 import '../../ui/styles/palette.dart';
+import '../auth/presentation/start_gate.dart';
+import '../../core/storage/app_storage.dart';
 
 class ProfileSettingsScreen extends StatelessWidget {
-  const ProfileSettingsScreen({super.key});
+  final String tenantId;
+  const ProfileSettingsScreen({super.key, required this.tenantId});
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -55,7 +58,21 @@ class ProfileSettingsScreen extends StatelessWidget {
                   const Text('Security'),
                   const Divider(),
                   ListTile(leading: const Icon(Icons.lock_outline), title: const Text('Change password'), onTap: () {}),
-                  ListTile(leading: const Icon(Icons.logout), title: const Text('Logout'), onTap: () {}),
+                  ListTile(
+                    leading: const Icon(Icons.logout),
+                    title: const Text('Logout'),
+                    onTap: () async {
+                      await AppStorage.clearToken();
+                      await AppStorage.clearUserName();
+                      await AppStorage.clearCompanyId();
+                      await AppStorage.clearBranch();
+                      if (!context.mounted) return;
+                      Navigator.of(context).pushAndRemoveUntil(
+                        MaterialPageRoute(builder: (_) => StartGate(tenantId: tenantId)),
+                        (route) => false,
+                      );
+                    },
+                  ),
                 ],
               ),
             ),

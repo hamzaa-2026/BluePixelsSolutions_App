@@ -1,10 +1,18 @@
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+/// Simple persistent storage wrapper for session artifacts.
+/// Reasons for persistence:
+/// - Supports auto-login across app relaunches (StartGate reads token/username/companyId)
+/// - Preserves company/branch context between screens and sessions
 class AppStorage {
   static const _kCompanyId = 'company_id';
   static const _kBranchId = 'branch_id';
   static const _kBranchName = 'branch_name';
   static const _kToken = 'auth_token';
+  static const _kUserName = 'auth_user_name';
+
+  static const FlutterSecureStorage _secure = FlutterSecureStorage();
   static Future<void> saveCompanyId(int companyId) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt(_kCompanyId, companyId);
@@ -41,15 +49,25 @@ class AppStorage {
   }
 
   static Future<void> saveToken(String token) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_kToken, token);
+    await _secure.write(key: _kToken, value: token);
   }
   static Future<String?> getToken() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_kToken);
+    return _secure.read(key: _kToken);
   }
   static Future<void> clearToken() async {
+    await _secure.delete(key: _kToken);
+  }
+
+  static Future<void> saveUserName(String userName) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_kToken);
+    await prefs.setString(_kUserName, userName);
+  }
+  static Future<String?> getUserName() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_kUserName);
+  }
+  static Future<void> clearUserName() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_kUserName);
   }
 }

@@ -3,6 +3,7 @@ import '../data/auth_api.dart';
 import '../domain/login_models.dart';
 import 'company_select_page.dart';
 import '../../../core/storage/app_storage.dart';
+import '../../../ui/widgets/footer_brand.dart';
 
 class LoginPage extends StatefulWidget {
   final String tenantId;
@@ -32,29 +33,41 @@ class _LoginPageState extends State<LoginPage> {
       _error = null;
     });
     try {
-      final api = AuthApi();
+      // Validate locally before calling the API.
+      if (_email.text.trim().isEmpty || _password.text.isEmpty) {
+        setState(() => _error = 'Username and password are required.');
+        return;
+      }
+      final api = AuthApi(tenantId: widget.tenantId);
       final LoginResponse resp = await api.login(
         username: _email.text.trim(),
         password: _password.text,
       );
+      // Persist session artifacts for auto-login (token + username).
       await AppStorage.saveToken(resp.token);
+      await AppStorage.saveUserName(resp.userName);
       if (!mounted) return;
+      // Navigate to company selection to establish context.
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(
-          builder: (_) => CompanySelectPage(login: resp),
+          builder: (_) => CompanySelectPage(tenantId: widget.tenantId, login: resp),
         ),
       );
     } catch (e) {
+      // Show friendly error banner on failures (network/validation).
       setState(() => _error = e.toString());
     } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
 
+  bool get _canSubmit => !_loading && _email.text.trim().isNotEmpty && _password.text.isNotEmpty;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
+      resizeToAvoidBottomInset: false,
       body: Stack(
         fit: StackFit.expand,
         children: [
@@ -113,6 +126,8 @@ class _LoginPageState extends State<LoginPage> {
                       hint: 'Enter User Name',
                       icon: Icons.person_outline,
                       keyboardType: TextInputType.emailAddress,
+                      textInputAction: TextInputAction.next,
+                      onChanged: (_) => setState(() {}),
                     ),
                     const SizedBox(height: 12),
                     _PillTextField(
@@ -121,11 +136,19 @@ class _LoginPageState extends State<LoginPage> {
                       icon: Icons.lock_outline,
                       obscure: _obscure,
                       onToggleObscure: () => setState(() => _obscure = !_obscure),
+                      keyboardType: TextInputType.visiblePassword,
+                      enableSuggestions: false,
+                      autocorrect: false,
+                      textInputAction: TextInputAction.done,
+                      onSubmitted: (_) {
+                        if (_canSubmit) _signIn();
+                      },
+                      onChanged: (_) => setState(() {}),
                     ),
                     const SizedBox(height: 20),
                     _GradientButton(
                       label: _loading ? 'SIGNING IN...' : 'SIGN IN',
-                      onPressed: _loading ? null : _signIn,
+                      onPressed: _canSubmit ? _signIn : null,
                     ),
                   ],
                 ),
@@ -138,11 +161,7 @@ class _LoginPageState extends State<LoginPage> {
             left: 16,
             child: Text('EstateSuite', style: theme.textTheme.titleMedium?.copyWith(color: Colors.tealAccent)),
           ),
-          Positioned(
-            bottom: 16,
-            right: 16,
-            child: Text('© 2026. Developed by BLUE PIXELS SOLUTIONS FZE', style: theme.textTheme.labelSmall?.copyWith(color: Colors.white70)),
-          ),
+          const FooterBrand(),
         ],
       ),
     );
@@ -156,6 +175,11 @@ class _PillTextField extends StatelessWidget {
   final bool obscure;
   final TextInputType? keyboardType;
   final VoidCallback? onToggleObscure;
+  final ValueChanged<String>? onChanged;
+  final TextInputAction? textInputAction;
+  final ValueChanged<String>? onSubmitted;
+  final bool? enableSuggestions;
+  final bool? autocorrect;
   const _PillTextField({
     required this.controller,
     required this.hint,
@@ -163,6 +187,11 @@ class _PillTextField extends StatelessWidget {
     this.obscure = false,
     this.keyboardType,
     this.onToggleObscure,
+    this.onChanged,
+    this.textInputAction,
+    this.onSubmitted,
+    this.enableSuggestions,
+    this.autocorrect,
   });
   @override
   Widget build(BuildContext context) {
@@ -170,6 +199,11 @@ class _PillTextField extends StatelessWidget {
       controller: controller,
       keyboardType: keyboardType,
       obscureText: obscure,
+      onChanged: onChanged,
+      textInputAction: textInputAction,
+      onSubmitted: onSubmitted,
+      enableSuggestions: enableSuggestions ?? true,
+      autocorrect: autocorrect ?? true,
       style: const TextStyle(color: Colors.white),
       decoration: InputDecoration(
         hintText: hint,
@@ -183,6 +217,7 @@ class _PillTextField extends StatelessWidget {
                 onPressed: onToggleObscure,
                 icon: Icon(obscure ? Icons.visibility_off : Icons.visibility, color: Colors.white),
               ),
+        suffixIconConstraints: const BoxConstraints(minWidth: 48, minHeight: 48),
         contentPadding: const EdgeInsets.symmetric(vertical: 18, horizontal: 16),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(40),
@@ -217,6 +252,7 @@ class _GradientButton extends StatelessWidget {
         child: Text(label, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w600)),
       ),
     );
+    // Disable button by absorbing taps when onPressed is null (loading/invalid).
     return GestureDetector(onTap: onPressed, child: AbsorbPointer(absorbing: onPressed == null, child: button));
   }
 }
