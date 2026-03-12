@@ -1,3 +1,11 @@
+/// Represents the login payload returned by the server.
+/// Fields:
+/// - userName: authenticated username
+/// - token: JWT or auth token string
+/// - userType: type/role descriptor (if any)
+/// - userId: unique user identifier
+/// - userRoles: list of roles assigned to the user
+/// - userCompanies: list of companies the user can access
 class LoginResponse {
   final String userName;
   final String token;
@@ -29,6 +37,11 @@ class LoginResponse {
   }
 }
 
+/// A role entry for the user.
+/// - id, userId: identifiers
+/// - userName: name of the user
+/// - roleId, roleName: role info
+/// - status: whether role is active
 class UserRole {
   final int id;
   final int userId;
@@ -54,6 +67,10 @@ class UserRole {
       );
 }
 
+/// A company the user can access.
+/// - companyId: selected context identifier
+/// - company: company name
+/// - city: optional city descriptor
 class UserCompany {
   final int id;
   final int userId;
@@ -76,6 +93,11 @@ class UserCompany {
       );
 }
 
+/// Payload returned by selectCompany.
+/// - companyId: selected context
+/// - groupedMenusList: menu tree configured for the company
+/// - subscription: current subscription info (optional)
+/// - unAssignedSubscription: any non-assigned subscription payload passthrough
 class SelectCompanyResponse {
   final int companyId;
   final List<GroupMenu> groupedMenusList;
@@ -101,6 +123,9 @@ class SelectCompanyResponse {
   }
 }
 
+/// Top-level menu grouping for the company.
+/// - menuName: group title
+/// - sysSubMenu: entries in the group
 class GroupMenu {
   final int id;
   final String menuName;
@@ -115,6 +140,9 @@ class GroupMenu {
       );
 }
 
+/// A leaf menu entry with permissions.
+/// - controllerName: backend route/controller name
+/// - isCreateAllowed/isReadAllowed/...: per-entry permissions
 class SysSubMenu {
   final int id;
   final String menuName;
@@ -143,6 +171,8 @@ class SysSubMenu {
       );
 }
 
+/// Subscription details for the company.
+/// - subscription fields describe plan type, dates, status, price, etc.
 class Subscription {
   final int id;
   final String subscriptionNo;
