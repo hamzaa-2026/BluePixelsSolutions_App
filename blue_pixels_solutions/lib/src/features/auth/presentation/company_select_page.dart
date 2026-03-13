@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import '../domain/login_models.dart';
 import '../data/auth_api.dart';
-import '../../dashboard/presentation/dashboard_page.dart';
 import '../../../core/storage/app_storage.dart';
 import '../../../ui/widgets/footer_brand.dart';
+import 'branch_select_page.dart';
 
 class CompanySelectPage extends StatefulWidget {
   final String tenantId;
@@ -26,7 +26,6 @@ class _CompanySelectPageState extends State<CompanySelectPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
-      resizeToAvoidBottomInset: false,
       body: Stack(
         fit: StackFit.expand,
         children: [
@@ -53,14 +52,26 @@ class _CompanySelectPageState extends State<CompanySelectPage> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     CircleAvatar(
-                      radius: 38,
+                      radius: 44,
                       backgroundColor: Colors.white,
-                      child: Padding(
-                        padding: const EdgeInsets.all(6),
-                        child: Image.asset(
-                          'assets/images/app_icon.jpeg',
-                          fit: BoxFit.contain,
-                          errorBuilder: (context, error, stack) => const Icon(Icons.apartment, size: 40, color: Colors.teal),
+                      child: ClipOval(
+                        child: Container(
+                          color: Colors.white,
+                          alignment: Alignment.center,
+                          child: ClipRect(
+                            child: Align(
+                              alignment: Alignment.center,
+                              // Crop extra transparent padding inside the PNG.
+                              widthFactor: 0.78,
+                              heightFactor: 0.78,
+                              child: Image.asset(
+                                'assets/images/estatesuite_logo.png',
+                                fit: BoxFit.contain,
+                                errorBuilder: (context, error, stack) =>
+                                    const Icon(Icons.apartment, size: 40, color: Colors.teal),
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -76,40 +87,48 @@ class _CompanySelectPageState extends State<CompanySelectPage> {
                     const SizedBox(height: 20),
                     _GradientLoginButton(
                       label: 'LOG IN',
-                      onPressed: _selectedCompanyId == null ? null : () async {
-                        try {
-                          // Establish company context by calling selectCompany.
-                          final api = AuthApi(tenantId: widget.tenantId);
-                          final resp = await api.selectCompany(
-                            companyId: _selectedCompanyId!,
-                            userName: widget.login.userName,
-                            token: widget.login.token,
-                          );
-                          // Persist companyId for StartGate auto-login.
-                          await AppStorage.saveCompanyId(resp.companyId);
-                          if (!context.mounted) return;
-                          // Navigate to the dashboard (IndexedStack).
-                          Navigator.of(context).pushReplacement(
-                            MaterialPageRoute(
-                              builder: (_) => DashboardPage(
-                                tenantId: widget.tenantId,
-                                userName: widget.login.userName,
-                                companyId: resp.companyId,
-                                menus: resp.groupedMenusList,
-                                token: widget.login.token,
-                                subscription: resp.subscription,
-                              ),
-                            ),
-                          );
-                        } catch (e) {
-                          // Present a short error message to the user on failures.
-                          if (!context.mounted) return;
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text(e.toString())),
-                          );
-                        }
-                      },
-                    )
+                      onPressed: _selectedCompanyId == null
+                          ? null
+                          : () async {
+                              try {
+                                // Establish company context by calling selectCompany.
+                                final api = AuthApi(tenantId: widget.tenantId);
+                                final resp = await api.selectCompany(
+                                  companyId: _selectedCompanyId!,
+                                  userName: widget.login.userName,
+                                  token: widget.login.token,
+                                );
+                                // Persist companyId for StartGate auto-login.
+                                await AppStorage.saveCompanyId(resp.companyId);
+                                if (!context.mounted) return;
+
+                                // Navigate to branch selection. Branch page will handle
+                                // saving the selected branch and routing to the dashboard.
+                                final selectedCompany = widget.login.userCompanies.firstWhere(
+                                  (c) => c.companyId == resp.companyId,
+                                );
+                                if (!context.mounted) return;
+                                Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (_) => BranchSelectPage(
+                                      tenantId: widget.tenantId,
+                                      token: widget.login.token,
+                                      companyId: resp.companyId,
+                                      companyName: selectedCompany.company,
+                                    ),
+                                  ),
+                                );
+                              } catch (e) {
+                                // Present a short error message to the user on failures.
+                                if (!context.mounted) return;
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text(e.toString())),
+                                );
+                              }
+                            },
+                    ),
+                    const SizedBox(height: 20),
+                    const FooterBrand(),
                   ],
                 ),
               ),
@@ -118,9 +137,8 @@ class _CompanySelectPageState extends State<CompanySelectPage> {
           Positioned(
             top: 28,
             left: 16,
-            child: Text('EstateSuite', style: theme.textTheme.titleMedium?.copyWith(color: Colors.tealAccent)),
+            child: SafeArea(child: Text('ESTATESUITE', style: theme.textTheme.titleMedium?.copyWith(color: Colors.tealAccent))),
           ),
-          const FooterBrand(),
         ],
       ),
     );

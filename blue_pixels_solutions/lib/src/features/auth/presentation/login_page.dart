@@ -67,7 +67,6 @@ class _LoginPageState extends State<LoginPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
-      resizeToAvoidBottomInset: false,
       body: Stack(
         fit: StackFit.expand,
         children: [
@@ -88,22 +87,34 @@ class _LoginPageState extends State<LoginPage> {
           ),
           Container(color: Colors.black.withValues(alpha: 0.45)),
           Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 420),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     CircleAvatar(
-                      radius: 38,
+                      radius: 44,
                       backgroundColor: Colors.white,
-                      child: Padding(
-                        padding: const EdgeInsets.all(6),
-                        child: Image.asset(
-                          'assets/images/app_icon.jpeg',
-                          fit: BoxFit.contain,
-                          errorBuilder: (context, error, stack) => const Icon(Icons.apartment, size: 40, color: Colors.teal),
+                      child: ClipOval(
+                        child: Container(
+                          color: Colors.white,
+                          alignment: Alignment.center,
+                          child: ClipRect(
+                            child: Align(
+                              alignment: Alignment.center,
+                              // Crop extra transparent padding inside the PNG.
+                              widthFactor: 0.78,
+                              heightFactor: 0.78,
+                              child: Image.asset(
+                                'assets/images/estatesuite_logo.png',
+                                fit: BoxFit.contain,
+                                errorBuilder: (context, error, stack) =>
+                                    const Icon(Icons.apartment, size: 40, color: Colors.teal),
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -150,6 +161,8 @@ class _LoginPageState extends State<LoginPage> {
                       label: _loading ? 'SIGNING IN...' : 'SIGN IN',
                       onPressed: _canSubmit ? _signIn : null,
                     ),
+                    const SizedBox(height: 20),
+                    const FooterBrand(),
                   ],
                 ),
               ),
@@ -159,9 +172,8 @@ class _LoginPageState extends State<LoginPage> {
           Positioned(
             top: 28,
             left: 16,
-            child: Text('EstateSuite', style: theme.textTheme.titleMedium?.copyWith(color: Colors.tealAccent)),
+            child: SafeArea(child: Text('ESTATESUITE', style: theme.textTheme.titleMedium?.copyWith(color: Colors.tealAccent))),
           ),
-          const FooterBrand(),
         ],
       ),
     );

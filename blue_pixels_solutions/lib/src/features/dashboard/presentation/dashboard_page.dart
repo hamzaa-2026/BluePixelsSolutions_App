@@ -1,584 +1,408 @@
 import 'package:flutter/material.dart';
-import '../../auth/domain/login_models.dart';
-import 'menu_page.dart';
-import '../../auth/data/auth_api.dart';
-import '../../branches/data/branch_api.dart';
-import '../../branches/domain/branch_models.dart';
-import '../../../core/storage/app_storage.dart';
-import '../../customer/presentation/customer_welcome_page.dart';
-import 'widgets/occupancy_card.dart';
-import 'widgets/rent_collection_card.dart';
-import 'widgets/maintenance_summary_card.dart';
-import 'widgets/activity_feed_card.dart';
-import '../../properties/presentation/properties_screen.dart';
-import '../../tenants/presentation/tenant_list_page.dart';
-import '../../maintenance/presentation/work_order_list_page.dart';
-import '../../ui_samples/profile_settings_screen.dart';
-import '../../auth/presentation/start_gate.dart';
+import 'package:fl_chart/fl_chart.dart';
 
-class DashboardPage extends StatefulWidget {
-  final String tenantId;
-  final String userName;
-  final int companyId;
-  final List<GroupMenu> menus;
-  final String token;
-  final Subscription? subscription;
+class DashboardPage extends StatelessWidget {
+  final String companyName;
+  final String branchName;
+
   const DashboardPage({
     super.key,
-    required this.tenantId,
-    required this.userName,
-    required this.companyId,
-    required this.menus,
-    required this.token,
-    this.subscription,
+    required this.companyName,
+    required this.branchName,
   });
-  @override
-  State<DashboardPage> createState() => _DashboardPageState();
-}
-
-class _DashboardPageState extends State<DashboardPage> {
-  late List<GroupMenu> _menus = List.of(widget.menus);
-  bool _loadingMenus = false;
-  String? _menusError;
-  List<Branch> _branches = [];
-  bool _loadingBranches = false;
-  String? _branchesError;
-  int _tabIndex = 0;
-  final TextEditingController _menuSearch = TextEditingController();
-  final TextEditingController _searchCtrl = TextEditingController();
-  String _fy = 'FY 2025';
-  String _month = 'November';
-  int? _selectedBranchId;
-  String? _selectedBranchName;
-
-  @override
-  void initState() {
-    super.initState();
-    if (_menus.isEmpty) {
-      _refreshMenus();
-    }
-    _fetchBranches();
-  }
-  @override
-  void dispose() {
-    _menuSearch.dispose();
-    _searchCtrl.dispose();
-    super.dispose();
-  }
-
-  Future<void> _refreshMenus() async {
-    setState(() {
-      _loadingMenus = true;
-      _menusError = null;
-    });
-    try {
-      final api = AuthApi(tenantId: widget.tenantId);
-      final resp = await api.selectCompany(
-        companyId: widget.companyId,
-        userName: widget.userName,
-        token: widget.token,
-      );
-      if (mounted) {
-        setState(() => _menus = resp.groupedMenusList);
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() => _menusError = e.toString());
-      }
-    } finally {
-      if (mounted) {
-        setState(() => _loadingMenus = false);
-      }
-    }
-  }
-
-  Future<void> _fetchBranches() async {
-    setState(() {
-      _loadingBranches = true;
-      _branchesError = null;
-    });
-    try {
-      final api = BranchApi();
-      final stored = await AppStorage.getCompanyId();
-      final cid = stored ?? widget.companyId;
-      final items = await api.getByCompanyId(companyId: cid, token: widget.token);
-      if (mounted) {
-        setState(() => _branches = items);
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() => _branchesError = e.toString());
-      }
-    } finally {
-      if (mounted) {
-        setState(() => _loadingBranches = false);
-      }
-    }
-  }
-
-  // Computes the AppBar title based on current tab index.
-  String _titleForIndex() {
-    switch (_tabIndex) {
-      case 1:
-        return 'Properties';
-      case 2:
-        return 'Tenants';
-      case 3:
-        return 'Maintenance';
-      case 4:
-        return 'Profile';
-      default:
-        return 'Dashboard • Company ${widget.companyId}';
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text(_titleForIndex()),
-        actions: [
-          IconButton(onPressed: () {}, icon: const Icon(Icons.search)),
-          IconButton(onPressed: () {}, icon: const Icon(Icons.notifications_none)),
-          IconButton(
-            onPressed: _loadingMenus ? null : _refreshMenus,
-            icon: const Icon(Icons.refresh),
-            tooltip: 'Reload menus',
-          ),
-        ],
-      ),
-      // Static bottom navigation.
-      // IndexedStack preserves each tab state while switching.
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _tabIndex,
-        onDestinationSelected: (i) {
-          setState(() => _tabIndex = i);
-        },
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.dashboard_outlined), selectedIcon: Icon(Icons.dashboard), label: 'Dashboard'),
-          NavigationDestination(icon: Icon(Icons.home_work_outlined), selectedIcon: Icon(Icons.home_work), label: 'Properties'),
-          NavigationDestination(icon: Icon(Icons.people_outline), selectedIcon: Icon(Icons.people), label: 'Tenants'),
-          NavigationDestination(icon: Icon(Icons.build_outlined), selectedIcon: Icon(Icons.build), label: 'Maintenance'),
-          NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'Profile'),
-        ],
-      ),
-      drawer: Drawer(
-        child: SafeArea(
-          child: ListView(
-            children: [
-              UserAccountsDrawerHeader(
-                decoration: const BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [Color(0xFF4FC3F7), Color(0xFF00BCD4)],
-                  ),
-                ),
-                accountName: Text(widget.userName),
-                accountEmail: Text(() {
-                  final base = widget.subscription == null
-                      ? 'Company ${widget.companyId}'
-                      : 'Company ${widget.companyId} • ${widget.subscription!.subscriptionStatus} • Expires ${widget.subscription!.subscriptionExpiry}';
-                  if (_selectedBranchName != null) {
-                    return '$base • Branch: ${_selectedBranchName!}';
-                  }
-                  return base;
-                }()),
-                currentAccountPicture: const CircleAvatar(child: Icon(Icons.person)),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                child: TextField(
-                  controller: _menuSearch,
-                  onChanged: (_) => setState(() {}),
-                  decoration: InputDecoration(
-                    hintText: 'Search menu…',
-                    prefixIcon: const Icon(Icons.search),
-                    isDense: true,
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                  ),
-                ),
-              ),
-              if (_loadingMenus)
-                const ListTile(
-                  leading: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
-                  title: Text('Loading menus...'),
-                )
-              else if (_menus.isEmpty)
-                ListTile(
-                  leading: const Icon(Icons.info_outline),
-                  title: const Text('No menus available'),
-                  subtitle: Text(_menusError ?? 'Tap refresh to try again'),
-                  trailing: IconButton(icon: const Icon(Icons.refresh), onPressed: _refreshMenus),
-                )
-              else
-                ..._filteredGroups().map((g) {
-                  final icon = _groupIcon(g.menuName);
-                  final filteredSubs = g.sysSubMenu.where((s) {
-                    final q = _menuSearch.text.trim().toLowerCase();
-                    if (q.isEmpty) return true;
-                    return s.menuName.toLowerCase().contains(q) || s.controllerName.toLowerCase().contains(q);
-                  }).toList();
-                  return Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    child: Card(
-                      elevation: 2,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                      child: ExpansionTile(
-                        leading: Icon(icon),
-                        title: Text(g.menuName),
-                        childrenPadding: const EdgeInsets.only(left: 12, right: 8, bottom: 8),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        children: filteredSubs.isEmpty
-                            ? [const ListTile(title: Text('No entries'))]
-                            : filteredSubs
-                                .map(
-                                  (s) => ListTile(
-                                    dense: true,
-                                    title: Text(s.menuName),
-                                    subtitle: Text('${s.controllerName}${s.isReadAllowed ? '' : ' • no read'}'),
-                                    enabled: s.isReadAllowed,
-                                    trailing: s.isReadAllowed ? const Icon(Icons.chevron_right) : const Icon(Icons.lock_outline),
-                                    onTap: !s.isReadAllowed
-                                        ? null
-                                        : () {
-                                            Navigator.pop(context);
-                                            Navigator.of(context).push(
-                                              MaterialPageRoute(
-                                                builder: (_) => MenuPage(
-                                                  title: s.menuName,
-                                                  controllerName: s.controllerName,
-                                                  canCreate: s.isCreateAllowed,
-                                                  canRead: s.isReadAllowed,
-                                                  canUpdate: s.isUpdateAllowed,
-                                                  canDelete: s.isDeleteAllowed,
-                                                  token: widget.token,
-                                                  branchId: _selectedBranchId,
-                                                ),
-                                              ),
-                                            );
-                                          },
-                                  ),
-                                )
-                                .toList(),
+        backgroundColor: const Color(0xFF2196F3),
+        elevation: 0,
+        titleSpacing: 0,
+        title: Row(
+          children: [
+            const SizedBox(width: 12),
+            CircleAvatar(
+              radius: 16,
+              backgroundColor: Colors.white,
+              child: ClipOval(
+                child: Container(
+                  color: Colors.white,
+                  alignment: Alignment.center,
+                  child: ClipRect(
+                    child: Align(
+                      alignment: Alignment.center,
+                      widthFactor: 0.78,
+                      heightFactor: 0.78,
+                      child: Image.asset(
+                        'assets/images/estatesuite_logo.png',
+                        fit: BoxFit.contain,
+                        errorBuilder: (context, error, stack) =>
+                            const Icon(Icons.apartment, size: 18, color: Colors.teal),
                       ),
                     ),
-                  );
-                }),
-              const Divider(),
-              const ListTile(leading: Icon(Icons.person_outline), title: Text('Profile')),
-              const ListTile(leading: Icon(Icons.settings_outlined), title: Text('Settings')),
-              ListTile(
-                leading: const Icon(Icons.logout),
-                title: const Text('Logout'),
-                onTap: () async {
-                  Navigator.pop(context);
-                  await AppStorage.clearToken();
-                  await AppStorage.clearUserName();
-                  await AppStorage.clearCompanyId();
-                  await AppStorage.clearBranch();
-                  if (!context.mounted) return;
-                  Navigator.of(context).pushAndRemoveUntil(
-                    MaterialPageRoute(builder: (_) => StartGate(tenantId: widget.tenantId)),
-                    (route) => false,
-                  );
-                },
-              ),
-            ],
-          ),
-        ),
-      ),
-      // State-preserving content host for tab pages.
-      body: IndexedStack(
-        index: _tabIndex,
-        children: [
-          Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 920),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _simpleDashboard(context), // Dashboard landing content
-                  ],
+                  ),
                 ),
               ),
             ),
+            const SizedBox(width: 10),
+            const Text(
+              'ESTATESUITE',
+              style: TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 1.2,
+              ),
+            ),
+          ],
+        ),
+      ),
+      backgroundColor: const Color(0xFFF3F4FB),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Greeting + context
+            Text(
+              'Welcome, $companyName',
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: const Color(0xFF111827),
+                  ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              branchName,
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: const Color(0xFF6B7280),
+                  ),
+            ),
+            const SizedBox(height: 16),
+
+            // Top summary cards
+            Row(
+              children: const [
+                Expanded(
+                  child: _SummaryCard(
+                    title: 'Units',
+                    value: '245',
+                    subtitle: 'Total units',
+                    color: Color(0xFF6366F1),
+                  ),
+                ),
+                SizedBox(width: 12),
+                Expanded(
+                  child: _SummaryCard(
+                    title: 'Occupancy',
+                    value: '89%',
+                    subtitle: 'Currently occupied',
+                    color: Color(0xFF22C55E),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: const [
+                Expanded(
+                  child: _SummaryCard(
+                    title: 'Rent Due',
+                    value: '\$45k',
+                    subtitle: 'This month',
+                    color: Color(0xFFF97316),
+                  ),
+                ),
+                SizedBox(width: 12),
+                Expanded(
+                  child: _SummaryCard(
+                    title: 'Tickets',
+                    value: '12',
+                    subtitle: 'Open requests',
+                    color: Color(0xFFEC4899),
+                  ),
+                ),
+              ],
+            ),
+
+            const SizedBox(height: 24),
+
+            // Donut chart section
+            const _SectionHeader(title: 'Rent collection overview'),
+            const SizedBox(height: 12),
+            const _DonutChartCard(),
+
+            const SizedBox(height: 24),
+
+            // Simple list section
+            const _SectionHeader(title: 'Recent activity'),
+            const SizedBox(height: 8),
+            const _ActivityList(),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SummaryCard extends StatelessWidget {
+  final String title;
+  final String value;
+  final String subtitle;
+  final Color color;
+
+  const _SummaryCard({
+    required this.title,
+    required this.value,
+    required this.subtitle,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.04),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
           ),
-          const PropertiesScreen(),
-          const TenantListPage(),
-          const WorkOrderListPage(),
-          ProfileSettingsScreen(tenantId: widget.tenantId),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                  color: const Color(0xFF6B7280),
+                ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            value,
+            style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: const Color(0xFF111827),
+                ),
+          ),
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                subtitle,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: const Color(0xFF9CA3AF),
+                    ),
+              ),
+            ],
+          ),
         ],
       ),
     );
   }
+}
 
-  Widget _simpleDashboard(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+class _SectionHeader extends StatelessWidget {
+  final String title;
+
+  const _SectionHeader({required this.title});
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      title,
+      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.w600,
+            color: const Color(0xFF111827),
+          ),
+    );
+  }
+}
+
+class _DonutChartCard extends StatelessWidget {
+  const _DonutChartCard();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.04),
+            blurRadius: 12,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Column(
+        children: [
+          SizedBox(
+            height: 180,
+            child: PieChart(
+              PieChartData(
+                centerSpaceRadius: 52,
+                sectionsSpace: 4,
+                sections: [
+                  PieChartSectionData(
+                    value: 65,
+                    color: const Color(0xFF22C55E),
+                    title: 'Paid',
+                    titleStyle: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  PieChartSectionData(
+                    value: 20,
+                    color: const Color(0xFFF97316),
+                    title: 'Due',
+                    titleStyle: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  PieChartSectionData(
+                    value: 15,
+                    color: const Color(0xFFEF4444),
+                    title: 'Overdue',
+                    titleStyle: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            children: const [
+              _LegendDot(color: Color(0xFF22C55E), label: 'Paid'),
+              _LegendDot(color: Color(0xFFF97316), label: 'Due'),
+              _LegendDot(color: Color(0xFFEF4444), label: 'Overdue'),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LegendDot extends StatelessWidget {
+  final Color color;
+  final String label;
+
+  const _LegendDot({required this.color, required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        Text('Hello, ${widget.userName}', style: Theme.of(context).textTheme.titleLarge),
-        const SizedBox(height: 6),
-        Text(widget.subscription == null ? 'Company ${widget.companyId}' : 'Company ${widget.companyId} • ${widget.subscription!.subscriptionStatus}'),
-        const SizedBox(height: 12),
-        OccupancyCard(occupiedPct: 92),
-        const SizedBox(height: 12),
-        RentCollectionCard(collected: 42110, expected: 67000),
-        const SizedBox(height: 12),
-        MaintenanceSummaryCard(open: 5, inProgress: 3, completed: 12),
-        const SizedBox(height: 12),
-        ActivityFeedCard(items: const [
-          {'title': 'New tenant application', 'time': 'Just now'},
-          {'title': 'Maintenance ticket updated', 'time': '5 min ago'},
-          {'title': 'Rent payment recorded', 'time': '1 h ago'},
-        ]),
-        const SizedBox(height: 12),
-        Card(
-          elevation: 2,
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Wrap(
-              spacing: 12,
-              runSpacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                if (_selectedBranchName != null)
-                  Chip(
-                    label: Text('Branch: ${_selectedBranchName!}'),
-                    avatar: const Icon(Icons.apartment, size: 18),
-                  ),
-                Chip(
-                  label: FutureBuilder<int?>(
-                    future: AppStorage.getCompanyId(),
-                    builder: (context, snap) => Text('Company ID: ${snap.data ?? widget.companyId}'),
-                  ),
-                  avatar: const Icon(Icons.badge, size: 18),
-                ),
-                _filterChip(
-                  label: _fy,
-                  onTap: () async {
-                    final selected = await _pickFrom(context, 'Select FY', ['FY 2023', 'FY 2024', 'FY 2025']);
-                    if (selected != null) setState(() => _fy = selected);
-                  },
-                  icon: Icons.date_range,
-                ),
-                _filterChip(
-                  label: _month,
-                  onTap: () async {
-                    final selected = await _pickFrom(context, 'Select Month', const [
-                      'January','February','March','April','May','June','July','August','September','October','November','December'
-                    ]);
-                    if (selected != null) setState(() => _month = selected);
-                  },
-                  icon: Icons.event,
-                ),
-                SizedBox(
-                  width: 220,
-                  child: TextField(
-                    controller: _searchCtrl,
-                    decoration: InputDecoration(
-                      isDense: true,
-                      hintText: 'Search…',
-                      prefixIcon: const Icon(Icons.search),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                    ),
-                    onSubmitted: (v) {
-                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Searching for "$v"')));
-                    },
-                  ),
-                ),
-              ],
-            ),
-          ),
+        Container(
+          width: 10,
+          height: 10,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
         ),
-        const SizedBox(height: 12),
-        Card(
-          elevation: 3,
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('Branch Selection'),
-                const SizedBox(height: 12),
-                if (_loadingBranches)
-                  const SizedBox(height: 120, child: Center(child: CircularProgressIndicator()))
-                else if (_branches.isEmpty)
-                  SizedBox(
-                    height: 140,
-                    child: Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(_branchesError ?? 'No branches found'),
-                          const SizedBox(height: 8),
-                          OutlinedButton.icon(
-                            onPressed: _fetchBranches,
-                            icon: const Icon(Icons.refresh),
-                            label: const Text('Retry'),
-                          ),
-                        ],
-                      ),
-                    ),
-                  )
-                else
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(children: _branches.map((b) => _buildBranchCard(context, b)).toList()),
-                  ),
-              ],
-            ),
-          ),
+        const SizedBox(width: 6),
+        Text(
+          label,
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: const Color(0xFF6B7280),
+              ),
         ),
-        const SizedBox(height: 12),
       ],
     );
   }
+}
 
-  Widget _filterChip({required String label, required VoidCallback onTap, required IconData icon}) {
-    return InkWell(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color: Colors.grey.shade100,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: Colors.grey.shade300),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 16, color: Colors.blueGrey),
-            const SizedBox(width: 6),
-            Text(label),
-            const SizedBox(width: 4),
-            const Icon(Icons.keyboard_arrow_down, size: 16, color: Colors.blueGrey),
-          ],
-        ),
-      ),
-    );
-  }
+class _ActivityList extends StatelessWidget {
+  const _ActivityList();
 
-  Future<String?> _pickFrom(BuildContext context, String title, List<String> options) async {
-    return showModalBottomSheet<String>(
-      context: context,
-      builder: (_) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(title: Text(title)),
-            for (final o in options)
-              ListTile(
-                title: Text(o),
-                onTap: () => Navigator.pop(context, o),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
+  @override
+  Widget build(BuildContext context) {
+    final items = [
+      ('Invoice #1043 paid', 'Apartment 305 • \$1,200'),
+      ('New ticket created', 'Leaking sink • Building B'),
+      ('Lease renewed', 'Unit 12A • 12 months'),
+    ];
 
-  Widget _buildBranchCard(BuildContext context, Branch b) {
-    return Container(
-      margin: const EdgeInsets.only(right: 12),
-      width: 280,
-      child: Card(
-        elevation: 6,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Container(
-                width: 160,
-                height: 160,
-                decoration: BoxDecoration(
-                  color: Colors.grey.shade100,
-                  borderRadius: BorderRadius.circular(12),
-                  boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 8, offset: const Offset(0, 4))],
-                ),
-                child: const Icon(Icons.access_time, size: 80, color: Colors.grey),
-              ),
-              const SizedBox(height: 12),
-              Text(b.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-              const SizedBox(height: 4),
-              Text(b.code, style: const TextStyle(color: Colors.grey)),
-              const SizedBox(height: 4),
-              Text(b.address.isEmpty ? 'Address here' : b.address, style: const TextStyle(color: Colors.redAccent)),
-              const SizedBox(height: 12),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  onPressed: () {
-                    setState(() {
-                      _selectedBranchId = b.id;
-                      _selectedBranchName = b.name;
-                    });
-                    AppStorage.saveBranch(id: b.id, name: b.name);
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => CustomerWelcomePage(
-                          userName: widget.userName,
-                          companyId: widget.companyId,
-                          branchId: b.id,
-                          branchName: b.name,
-                        ),
-                      ),
-                    );
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('Branch selected: ${b.name}')),
-                    );
-                  },
-                  style: ElevatedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+    return Column(
+      children: items
+          .map(
+            (e) => Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.02),
+                    blurRadius: 6,
+                    offset: const Offset(0, 3),
                   ),
-                  child: Text(_selectedBranchId == b.id ? 'Selected' : 'Select Branch'),
-                ),
+                ],
               ),
-            ],
-          ),
-        ),
-      ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEEF2FF),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(
+                      Icons.notifications_none,
+                      color: Color(0xFF4F46E5),
+                      size: 18,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          e.$1,
+                          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                                fontWeight: FontWeight.w600,
+                                color: const Color(0xFF111827),
+                              ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          e.$2,
+                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                color: const Color(0xFF6B7280),
+                              ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          )
+          .toList(),
     );
-  }
-
- 
-
- 
-
-  List<GroupMenu> _filteredGroups() {
-    final q = _menuSearch.text.trim().toLowerCase();
-    if (q.isEmpty) return _menus;
-    return _menus
-        .map((g) {
-          final subs = g.sysSubMenu.where((s) => s.menuName.toLowerCase().contains(q) || s.controllerName.toLowerCase().contains(q)).toList();
-          if (g.menuName.toLowerCase().contains(q) || subs.isNotEmpty) {
-            return GroupMenu(id: g.id, menuName: g.menuName, sysSubMenu: subs);
-          }
-          return null;
-        })
-        .whereType<GroupMenu>()
-        .toList();
-  }
-
-  IconData _groupIcon(String name) {
-    final n = name.toLowerCase();
-    if (n.contains('setup')) return Icons.tune;
-    if (n.contains('crm')) return Icons.people_outline;
-    if (n.contains('sale')) return Icons.store_mall_directory_outlined;
-    if (n.contains('config')) return Icons.settings_suggest_outlined;
-    if (n.contains('finance') || n.contains('account')) return Icons.account_balance_wallet_outlined;
-    if (n.contains('customer')) return Icons.person_outline;
-    if (n.contains('vendor')) return Icons.local_shipping_outlined;
-    if (n.contains('workflow')) return Icons.hub_outlined;
-    if (n.contains('form')) return Icons.view_list_outlined;
-    if (n.contains('lease')) return Icons.business_outlined;
-    if (n.contains('hrms')) return Icons.badge_outlined;
-    if (n.contains('commun')) return Icons.chat_bubble_outline;
-    return Icons.folder_open;
   }
 }
