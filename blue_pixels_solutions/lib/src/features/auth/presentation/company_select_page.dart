@@ -98,15 +98,16 @@ class _CompanySelectPageState extends State<CompanySelectPage> {
                                   userName: widget.login.userName,
                                   token: widget.login.token,
                                 );
-                                // Persist companyId for StartGate auto-login.
+                                // Persist companyId + companyName for StartGate auto-login.
                                 await AppStorage.saveCompanyId(resp.companyId);
+                                final selectedCompany = widget.login.userCompanies.firstWhere(
+                                  (c) => c.companyId == resp.companyId,
+                                );
+                                await AppStorage.saveCompanyName(selectedCompany.company);
                                 if (!context.mounted) return;
 
                                 // Navigate to branch selection. Branch page will handle
                                 // saving the selected branch and routing to the dashboard.
-                                final selectedCompany = widget.login.userCompanies.firstWhere(
-                                  (c) => c.companyId == resp.companyId,
-                                );
                                 if (!context.mounted) return;
                                 Navigator.of(context).push(
                                   MaterialPageRoute(

@@ -7,10 +7,12 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 /// - Preserves company/branch context between screens and sessions
 class AppStorage {
   static const _kCompanyId = 'company_id';
+  static const _kCompanyName = 'company_name';
   static const _kBranchId = 'branch_id';
   static const _kBranchName = 'branch_name';
   static const _kToken = 'auth_token';
   static const _kUserName = 'auth_user_name';
+  static const _kUserEmail = 'auth_user_email';
 
   static const FlutterSecureStorage _secure = FlutterSecureStorage();
   static Future<void> saveCompanyId(int companyId) async {
@@ -27,6 +29,21 @@ class AppStorage {
   static Future<void> clearCompanyId() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_kCompanyId);
+  }
+
+  static Future<void> saveCompanyName(String companyName) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kCompanyName, companyName);
+  }
+
+  static Future<String?> getCompanyName() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_kCompanyName);
+  }
+
+  static Future<void> clearCompanyName() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_kCompanyName);
   }
 
   static Future<void> saveBranch({required int id, required String name}) async {
@@ -69,5 +86,20 @@ class AppStorage {
   static Future<void> clearUserName() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_kUserName);
+  }
+
+  static Future<void> saveUserEmail(String email) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kUserEmail, email);
+  }
+
+  static Future<String?> getUserEmail() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_kUserEmail);
+  }
+
+  static Future<void> clearUserEmail() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_kUserEmail);
   }
 }

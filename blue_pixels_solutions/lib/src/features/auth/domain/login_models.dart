@@ -8,6 +8,7 @@
 /// - userCompanies: list of companies the user can access
 class LoginResponse {
   final String userName;
+  final String email;
   final String token;
   final String userType;
   final int userId;
@@ -15,6 +16,7 @@ class LoginResponse {
   final List<UserCompany> userCompanies;
   LoginResponse({
     required this.userName,
+    required this.email,
     required this.token,
     required this.userType,
     required this.userId,
@@ -24,6 +26,7 @@ class LoginResponse {
   factory LoginResponse.fromJson(Map<String, dynamic> json) {
     return LoginResponse(
       userName: json['userName'] ?? json['username'] ?? '',
+      email: json['email'] ?? json['userEmail'] ?? json['mail'] ?? '',
       token: json['token'] ?? '',
       userType: json['userType'] ?? '',
       userId: json['userId'] is int ? json['userId'] : int.tryParse('${json['userId']}') ?? 0,

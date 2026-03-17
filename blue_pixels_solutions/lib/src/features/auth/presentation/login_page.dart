@@ -21,6 +21,21 @@ class _LoginPageState extends State<LoginPage> {
   String? _error;
 
   @override
+  void initState() {
+    super.initState();
+    _prefillUserName();
+  }
+
+  Future<void> _prefillUserName() async {
+    final savedUser = await AppStorage.getUserName();
+    if (savedUser != null && mounted) {
+      setState(() {
+        _email.text = savedUser;
+      });
+    }
+  }
+
+  @override
   void dispose() {
     _email.dispose();
     _password.dispose();
@@ -46,6 +61,9 @@ class _LoginPageState extends State<LoginPage> {
       // Persist session artifacts for auto-login (token + username).
       await AppStorage.saveToken(resp.token);
       await AppStorage.saveUserName(resp.userName);
+      if (resp.email.isNotEmpty) {
+        await AppStorage.saveUserEmail(resp.email);
+      }
       if (!mounted) return;
       // Navigate to company selection to establish context.
       Navigator.of(context).pushReplacement(
