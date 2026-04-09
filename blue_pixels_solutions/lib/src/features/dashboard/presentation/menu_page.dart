@@ -1,11 +1,38 @@
 import 'package:flutter/material.dart';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import '../../../core/config/app_config.dart';
 import '../../../core/network/api_client.dart';
+import '../../system_menus/presentation/sysmenu_async_page.dart';
+import '../../system_roles/presentation/sysrole_async_page.dart';
 
 class MenuPage extends StatelessWidget {
+  static const _cPrimary = Color(0xFF4F46E5);
+  static const _cPrimary2 = Color(0xFF7C3AED);
+
+  PreferredSizeWidget _premiumAppBar(String title) {
+    return AppBar(
+      title: Text(title),
+      foregroundColor: Colors.white,
+      backgroundColor: _cPrimary,
+      elevation: 0,
+      centerTitle: false,
+      flexibleSpace: const DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: [_cPrimary, _cPrimary2],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+        ),
+      ),
+    );
+  }
+
   final String title;
   final String controllerName;
+  final int? companyId;
+  final int? menuId;
   final bool canCreate;
   final bool canRead;
   final bool canUpdate;
@@ -16,6 +43,8 @@ class MenuPage extends StatelessWidget {
     super.key,
     required this.title,
     required this.controllerName,
+    this.companyId,
+    this.menuId,
     required this.canCreate,
     required this.canRead,
     required this.canUpdate,
@@ -28,7 +57,7 @@ class MenuPage extends StatelessWidget {
   Widget build(BuildContext context) {
     if (!canRead) {
       return Scaffold(
-        appBar: AppBar(title: Text(title)),
+        appBar: _premiumAppBar(title),
         body: Center(
           child: Padding(
             padding: const EdgeInsets.all(24),
@@ -44,10 +73,33 @@ class MenuPage extends StatelessWidget {
         ),
       );
     }
+
+    // SysMenu uses the async endpoint (GET /api/SysMenu/getasync/{companyId}).
+    // Pagination/sorting/filtering are handled via query params (server-side when supported).
+    if (controllerName.trim().toLowerCase() == 'sysmenu') {
+      final effectiveCompanyId = (companyId == null || companyId! <= 0) ? 1 : companyId!;
+      return Scaffold(
+        appBar: _premiumAppBar(title),
+        body: SysMenuAsyncPage(token: token, companyId: effectiveCompanyId),
+      );
+    }
+
+    // SysRole list by company (GET /api/SysRole/getbycompanyid/{companyId}).
+    // Pagination/sorting/filtering are handled via query params (server-side when supported).
+    if (controllerName.trim().toLowerCase() == 'sysrole') {
+      final effectiveCompanyId = (companyId == null || companyId! <= 0) ? 1 : companyId!;
+      return Scaffold(
+        appBar: _premiumAppBar(title),
+        body: SysRoleAsyncPage(token: token, companyId: effectiveCompanyId),
+      );
+    }
+
     return Scaffold(
-      appBar: AppBar(title: Text(title)),
+      appBar: _premiumAppBar(title),
       body: _MenuList(
         controllerName: controllerName,
+        companyId: companyId,
+        menuId: menuId,
         token: token,
         canRead: canRead,
         canCreate: canCreate,
@@ -76,6 +128,8 @@ class MenuPage extends StatelessWidget {
 
 class _MenuList extends StatefulWidget {
   final String controllerName;
+  final int? companyId;
+  final int? menuId;
   final String token;
   final bool canCreate;
   final bool canRead;
@@ -84,6 +138,8 @@ class _MenuList extends StatefulWidget {
   final int? branchId;
   const _MenuList({
     required this.controllerName,
+    required this.companyId,
+    required this.menuId,
     required this.token,
     required this.canCreate,
     required this.canRead,
@@ -104,16 +160,61 @@ class _MenuListState extends State<_MenuList> {
   }
 
   Future<_FetchResult> _fetch() async {
-    final base = 'http://91.208.122.133:8081';
-    final candidates = [
-      Uri.parse('$base/api/${widget.controllerName}'),
-      Uri.parse('$base/api/${widget.controllerName}/list'),
-    ];
+    // Preferred: fetch modules/submenus by menuId from Finance swagger (port 9091).
+    // Fallback: generic controller listing (port 8081) for older flows.
     final headers = {
       'Accept': 'application/json',
       if (widget.token.isNotEmpty) 'Authorization': 'Bearer ${widget.token}',
       if (widget.branchId != null) 'X-Branch-Id': widget.branchId.toString(),
+      // Most of your backend endpoints require tenant id; safe to include.
+      'X-Tenant-Id': AppConfig.tenantId,
     };
+    if (widget.companyId != null && widget.menuId != null) {
+      final uri = Uri.parse(
+        '${AppConfig.apiBaseUrl}/api/SetModuleSeries/getbymenuid/${widget.companyId}/${widget.menuId}',
+      );
+      final res = await http.get(uri, headers: headers);
+      if (res.statusCode == 200) {
+        final dynamic data = jsonDecode(res.body);
+        if (data is Map) {
+          // Common wrapper keys (varying casing across services).
+          final dynamic wrapped = data['ResponseObject'] ?? data['responseObject'];
+          final dynamic msg = data['ResponseMessage'] ?? data['responseMessage'];
+          final dynamic type = data['ResponseType'] ?? data['responseType'];
+
+          // Swagger currently returns: ResponseObject: null
+          // Treat that as "no submenu configured" instead of breaking UI.
+          if (wrapped == null) {
+            return _FetchResult.ok(
+              uri.toString(),
+              const <Map<String, dynamic>>[],
+              meta: <String, dynamic>{
+                'ResponseType': type,
+                'ResponseMessage': msg,
+              },
+            );
+          }
+
+          // If backend returns list/object, forward it.
+          return _FetchResult.ok(
+            uri.toString(),
+            wrapped,
+            meta: <String, dynamic>{
+              'ResponseType': type,
+              'ResponseMessage': msg,
+            },
+          );
+        }
+        return _FetchResult.ok(uri.toString(), data);
+      }
+      throw Exception('GET failed (HTTP ${res.statusCode}) for ${uri.path}');
+    }
+
+    final base = AppConfig.apiBaseUrl;
+    final candidates = [
+      Uri.parse('$base/api/${widget.controllerName}'),
+      Uri.parse('$base/api/${widget.controllerName}/list'),
+    ];
     http.Response? last;
     for (final uri in candidates) {
       final res = await http.get(uri, headers: headers);
@@ -148,7 +249,12 @@ class _MenuListState extends State<_MenuList> {
                   ],
                 ),
                 const SizedBox(height: 12),
-                Text('Controller: ${widget.controllerName}', style: Theme.of(context).textTheme.titleMedium),
+                Text(
+                  widget.menuId != null
+                      ? 'MenuId: ${widget.menuId}  CompanyId: ${widget.companyId}'
+                      : 'Controller: ${widget.controllerName}',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
                 const SizedBox(height: 8),
                 Wrap(spacing: 8, children: [
                   Chip(label: const Text('Create'), backgroundColor: widget.canCreate ? Colors.teal : Colors.grey.shade400, labelStyle: const TextStyle(color: Colors.white)),
@@ -162,6 +268,71 @@ class _MenuListState extends State<_MenuList> {
         }
         final data = snap.data!;
         final list = data.asList();
+        if (list.isEmpty) {
+          final msg = data.meta?['ResponseMessage']?.toString();
+          final type = data.meta?['ResponseType']?.toString();
+          return ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              const SizedBox(height: 24),
+              const Icon(Icons.menu_open_rounded, size: 56, color: Colors.grey),
+              const SizedBox(height: 12),
+              Center(
+                child: Text(
+                  'No submenu configured for this menu.',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
+              if ((msg ?? '').trim().isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Center(
+                  child: Text(
+                    msg!.trim(),
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.grey.shade700),
+                  ),
+                ),
+              ],
+              if ((type ?? '').trim().isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Center(
+                  child: Text(
+                    'ResponseType: ${type!.trim()}',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Colors.grey.shade600),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 16),
+              Center(
+                child: Text(
+                  widget.menuId != null
+                      ? 'CompanyId: ${widget.companyId}  MenuId: ${widget.menuId}'
+                      : 'Controller: ${widget.controllerName}',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Colors.grey.shade600),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Center(
+                child: Text(
+                  'API: ${data.url}',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Colors.grey.shade600),
+                ),
+              ),
+              const SizedBox(height: 18),
+              Center(
+                child: OutlinedButton.icon(
+                  onPressed: () => setState(() => _future = _fetch()),
+                  icon: const Icon(Icons.refresh_rounded),
+                  label: const Text('Reload'),
+                ),
+              ),
+            ],
+          );
+        }
         return RefreshIndicator(
           onRefresh: () async => setState(() => _future = _fetch()),
           child: ListView.builder(
@@ -224,7 +395,8 @@ class _MenuListState extends State<_MenuList> {
 class _FetchResult {
   final String url;
   final dynamic data;
-  _FetchResult.ok(this.url, this.data);
+  final Map<String, dynamic>? meta;
+  _FetchResult.ok(this.url, this.data, {this.meta});
   List<Map<String, dynamic>> asList() {
     if (data is List) {
       return (data as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
@@ -240,7 +412,7 @@ class _FetchResult {
 }
 
 Future<void> _create(String controller, String token, Map<String, dynamic> payload) async {
-  final api = ApiClient(baseUrl: 'http://91.208.122.133:8081', token: token);
+  final api = ApiClient(baseUrl: AppConfig.apiBaseUrl, token: token);
   final res = await api.post('/api/$controller', body: payload);
   if (res.statusCode < 200 || res.statusCode >= 300) {
     throw Exception('Create failed: HTTP ${res.statusCode} ${res.body}');
@@ -248,7 +420,7 @@ Future<void> _create(String controller, String token, Map<String, dynamic> paylo
 }
 
 Future<void> _update(String controller, String token, Map<String, dynamic> payload) async {
-  final api = ApiClient(baseUrl: 'http://91.208.122.133:8081', token: token);
+  final api = ApiClient(baseUrl: AppConfig.apiBaseUrl, token: token);
   final res = await api.put('/api/$controller', body: payload);
   if (res.statusCode < 200 || res.statusCode >= 300) {
     throw Exception('Update failed: HTTP ${res.statusCode} ${res.body}');
@@ -256,7 +428,7 @@ Future<void> _update(String controller, String token, Map<String, dynamic> paylo
 }
 
 Future<void> _delete(String controller, String token, Map<String, dynamic> item) async {
-  final api = ApiClient(baseUrl: 'http://91.208.122.133:8081', token: token);
+  final api = ApiClient(baseUrl: AppConfig.apiBaseUrl, token: token);
   final id = item['id'] ?? item['Id'] ?? item['_id'];
   if (id != null) {
     final res = await api.delete('/api/$controller/$id');

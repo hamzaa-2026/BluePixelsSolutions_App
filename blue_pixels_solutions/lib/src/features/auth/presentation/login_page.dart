@@ -1,19 +1,36 @@
+// Login screen.
+//
+// Notes:
+// - UI-only changes: keep authentication flow and API calls intact.
+// - Shows a premium overlay toast on successful login.
+// - Emits an in-app notification via Riverpod after login.
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data/auth_api.dart';
 import '../domain/login_models.dart';
 import 'company_select_page.dart';
+import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_spacing.dart';
 import '../../../core/storage/app_storage.dart';
+import '../../dashboard/presentation/main_menu_page.dart';
+import '../../notifications/domain/notification_model.dart';
+import '../../notifications/presentation/notification_provider.dart';
 import '../../../ui/widgets/footer_brand.dart';
+import '../../../ui/widgets/login_success_toast.dart';
+import 'forgot_password_page.dart';
 
-class LoginPage extends StatefulWidget {
+class LoginPage extends ConsumerStatefulWidget {
   final String tenantId;
   const LoginPage({super.key, required this.tenantId});
 
   @override
-  State<LoginPage> createState() => _LoginPageState();
+  ConsumerState<LoginPage> createState() => _LoginPageState();
 }
 
-class _LoginPageState extends State<LoginPage> {
+class _LoginPageState extends ConsumerState<LoginPage> {
   final _email = TextEditingController();
   final _password = TextEditingController();
   bool _obscure = true;
@@ -61,11 +78,61 @@ class _LoginPageState extends State<LoginPage> {
       // Persist session artifacts for auto-login (token + username).
       await AppStorage.saveToken(resp.token);
       await AppStorage.saveUserName(resp.userName);
+      if (resp.userId > 0) {
+        await AppStorage.saveUserId(resp.userId);
+      }
       if (resp.email.isNotEmpty) {
         await AppStorage.saveUserEmail(resp.email);
       }
+      if (resp.groupedMenusList.isNotEmpty) {
+        await AppStorage.saveGroupedMenusJson(
+          jsonEncode(resp.groupedMenusList.map((g) => g.toJson()).toList()),
+        );
+      } else {
+        await AppStorage.clearGroupedMenusJson();
+      }
       if (!mounted) return;
-      // Navigate to company selection to establish context.
+      final username = resp.userName.trim().isNotEmpty ? resp.userName.trim() : _email.text.trim();
+      ref.read(notificationProvider.notifier).add(
+            AppNotification(
+              id: DateTime.now().millisecondsSinceEpoch.toString(),
+              title: 'Login successful',
+              body: 'Welcome back, $username! You are logged in to ${widget.tenantId}.',
+              createdAt: DateTime.now(),
+              isRead: false,
+              type: NotificationType.loginSuccess,
+            ),
+          );
+      final overlay = Overlay.of(context);
+      final toastDone = Completer<void>();
+      late final OverlayEntry entry;
+      entry = OverlayEntry(
+        builder: (_) => LoginSuccessToast(
+          username: username,
+          onFinished: () {
+            if (!toastDone.isCompleted) toastDone.complete();
+          },
+        ),
+      );
+      overlay.insert(entry);
+      await toastDone.future;
+      entry.remove();
+      if (!mounted) return;
+      // New API can return menus in login response (admin, etc).
+      // If no companies are provided, go straight to the main menu.
+      if (resp.userCompanies.isEmpty) {
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute(
+            builder: (_) => MainMenuPage(
+              companyName: resp.userType.trim().isNotEmpty ? resp.userType.trim() : 'Admin Portal',
+              // Admin login has no branch context. Hide this line on the menu screen.
+              branchName: '',
+            ),
+          ),
+        );
+        return;
+      }
+      // Otherwise, continue the existing company selection flow.
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(
           builder: (_) => CompanySelectPage(tenantId: widget.tenantId, login: resp),
@@ -97,16 +164,16 @@ class _LoginPageState extends State<LoginPage> {
                   gradient: LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
-                    colors: [Color(0xFF0f172a), Color(0xFF1f2937), Color(0xFF111827)],
+                    colors: [AppColors.primaryDark, AppColors.primaryBlue, AppColors.primaryDark],
                   ),
                 ),
               );
             },
           ),
-          Container(color: Colors.black.withValues(alpha: 0.45)),
+          Container(color: AppColors.primaryDark.withValues(alpha: 0.55)),
           Center(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
+              padding: const EdgeInsets.symmetric(horizontal: 20),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 420),
                 child: Column(
@@ -114,10 +181,10 @@ class _LoginPageState extends State<LoginPage> {
                   children: [
                     CircleAvatar(
                       radius: 44,
-                      backgroundColor: Colors.white,
+                      backgroundColor: AppColors.cardBackground,
                       child: ClipOval(
                         child: Container(
-                          color: Colors.white,
+                          color: AppColors.cardBackground,
                           alignment: Alignment.center,
                           child: ClipRect(
                             child: Align(
@@ -129,26 +196,26 @@ class _LoginPageState extends State<LoginPage> {
                                 'assets/images/estatesuite_logo.png',
                                 fit: BoxFit.contain,
                                 errorBuilder: (context, error, stack) =>
-                                    const Icon(Icons.apartment, size: 40, color: Colors.teal),
+                                    const Icon(Icons.apartment, size: 40, color: AppColors.primaryBlue),
                               ),
                             ),
                           ),
                         ),
                       ),
                     ),
-                    const SizedBox(height: 16),
-                    Text('Log in', style: theme.textTheme.headlineSmall?.copyWith(color: Colors.white)),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: kSpaceMD),
+                    Text('Log in', style: theme.textTheme.headlineSmall?.copyWith(color: AppColors.cardBackground)),
+                    const SizedBox(height: kSpaceMD),
                     if (_error != null)
                       Container(
                         width: double.infinity,
                         padding: const EdgeInsets.all(12),
                         margin: const EdgeInsets.only(bottom: 8),
                         decoration: BoxDecoration(
-                          color: Colors.red.withValues(alpha: 0.85),
+                          color: AppColors.warningAmber.withValues(alpha: 0.9),
                           borderRadius: BorderRadius.circular(12),
                         ),
-                        child: Text(_error!, style: const TextStyle(color: Colors.white)),
+                        child: Text(_error!, style: const TextStyle(color: AppColors.cardBackground)),
                       ),
                     _PillTextField(
                       controller: _email,
@@ -174,9 +241,41 @@ class _LoginPageState extends State<LoginPage> {
                       },
                       onChanged: (_) => setState(() {}),
                     ),
+                    const SizedBox(height: 10),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton(
+                        onPressed: _loading
+                            ? null
+                            : () {
+                                Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (_) => ForgotPasswordPage(
+                                      tenantId: widget.tenantId,
+                                      initialEmail: _email.text.trim(),
+                                    ),
+                                  ),
+                                );
+                              },
+                        style: TextButton.styleFrom(
+                          foregroundColor: AppColors.cardBackground,
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        child: Text(
+                          'Forgot password?',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: AppColors.cardBackground.withValues(alpha: 0.92),
+                            fontWeight: FontWeight.w600,
+                            decoration: TextDecoration.underline,
+                            decorationColor: AppColors.cardBackground.withValues(alpha: 0.7),
+                          ),
+                        ),
+                      ),
+                    ),
                     const SizedBox(height: 20),
                     _GradientButton(
-                      label: _loading ? 'SIGNING IN...' : 'SIGN IN',
+                      label: _loading ? 'Signing in...' : 'Sign in',
                       onPressed: _canSubmit ? _signIn : null,
                     ),
                     const SizedBox(height: 20),
@@ -190,7 +289,12 @@ class _LoginPageState extends State<LoginPage> {
           Positioned(
             top: 28,
             left: 16,
-            child: SafeArea(child: Text('ESTATESUITE', style: theme.textTheme.titleMedium?.copyWith(color: Colors.tealAccent))),
+            child: SafeArea(
+              child: Text(
+                'ESTATESUITE',
+                style: theme.textTheme.titleMedium?.copyWith(color: AppColors.cardBackground),
+              ),
+            ),
           ),
         ],
       ),
@@ -234,28 +338,28 @@ class _PillTextField extends StatelessWidget {
       onSubmitted: onSubmitted,
       enableSuggestions: enableSuggestions ?? true,
       autocorrect: autocorrect ?? true,
-      style: const TextStyle(color: Colors.white),
+      style: const TextStyle(color: AppColors.cardBackground),
       decoration: InputDecoration(
         hintText: hint,
-        hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.9)),
+        hintStyle: TextStyle(color: AppColors.cardBackground.withValues(alpha: 0.9)),
         filled: true,
-        fillColor: Colors.white.withValues(alpha: 0.15),
-        prefixIcon: Icon(icon, color: Colors.white),
+        fillColor: AppColors.cardBackground.withValues(alpha: 0.15),
+        prefixIcon: Icon(icon, color: AppColors.cardBackground),
         suffixIcon: onToggleObscure == null
             ? null
             : IconButton(
                 onPressed: onToggleObscure,
-                icon: Icon(obscure ? Icons.visibility_off : Icons.visibility, color: Colors.white),
+                icon: Icon(obscure ? Icons.visibility_off : Icons.visibility, color: AppColors.cardBackground),
               ),
         suffixIconConstraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-        contentPadding: const EdgeInsets.symmetric(vertical: 18, horizontal: 16),
+        contentPadding: const EdgeInsets.symmetric(vertical: 18, horizontal: kSpaceMD),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(40),
-          borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.6)),
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(color: AppColors.cardBackground.withValues(alpha: 0.6)),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(40),
-          borderSide: const BorderSide(color: Colors.tealAccent, width: 1.2),
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: AppColors.primaryBlue, width: 1.2),
         ),
       ),
     );
@@ -272,14 +376,17 @@ class _GradientButton extends StatelessWidget {
       height: 52,
       width: double.infinity,
       decoration: BoxDecoration(
-        gradient: const LinearGradient(colors: [Color(0xFF1de9b6), Color(0xFF00bcd4)]),
-        borderRadius: BorderRadius.circular(40),
+        gradient: const LinearGradient(colors: [AppColors.primaryBlue, AppColors.accent]),
+        borderRadius: BorderRadius.circular(14),
         boxShadow: [
           BoxShadow(color: Colors.black.withValues(alpha: 0.25), blurRadius: 12, offset: const Offset(0, 6)),
         ],
       ),
       child: Center(
-        child: Text(label, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w600)),
+        child: Text(
+          label,
+          style: const TextStyle(color: AppColors.cardBackground, fontSize: 16, fontWeight: FontWeight.w600),
+        ),
       ),
     );
     // Disable button by absorbing taps when onPressed is null (loading/invalid).

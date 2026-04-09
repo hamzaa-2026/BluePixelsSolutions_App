@@ -13,6 +13,90 @@ class AuthApi {
   final String? tenantId;
   const AuthApi({this.baseUrl = AppConfig.apiBaseUrl, this.tenantId});
 
+  static const Duration _connectTimeout = Duration(seconds: 30);
+  static const Duration _loginTimeout = Duration(seconds: 45);
+
+  Future<String?> forgetPassword({
+    required String email,
+  }) async {
+    final uri = Uri.parse('$baseUrl/api/Account/forgetpassword');
+    try {
+      final headers = <String, String>{'Content-Type': 'application/json'};
+      if (tenantId != null && tenantId!.isNotEmpty) {
+        headers['X-Tenant-Id'] = tenantId!;
+      }
+      final res = await http
+          .post(
+            uri,
+            headers: headers,
+            body: jsonEncode(<String, dynamic>{
+              'email': email,
+              // Remaining fields are optional per swagger.
+              'password': null,
+              'confirmPassword': null,
+              'resetPasswordToken': null,
+              'isValidUser': true,
+            }),
+          )
+          .timeout(_connectTimeout);
+
+      if (res.statusCode != 200) {
+        throw Exception('Forget password failed: HTTP ${res.statusCode} at $uri');
+      }
+
+      // Response schema isn't declared; commonly wrapped as { responseObject: ... }.
+      final decoded = jsonDecode(res.body);
+      if (decoded is Map) {
+        final obj = decoded['responseObject'] ?? decoded['ResponseObject'];
+        if (obj is String && obj.trim().isNotEmpty) return obj.trim();
+        if (obj is Map) {
+          final token = obj['token'] ?? obj['resetPasswordToken'];
+          if (token is String && token.trim().isNotEmpty) return token.trim();
+        }
+      }
+      return null;
+    } on TimeoutException {
+      throw Exception('Forget password failed: timeout connecting to $uri.');
+    } catch (e) {
+      throw Exception('Forget password failed: $e');
+    }
+  }
+
+  Future<void> confirmResetPassword({
+    required String email,
+    required String token,
+    required String password,
+    required String confirmPassword,
+  }) async {
+    final uri = Uri.parse('$baseUrl/api/Account/confirmresetpassword');
+    try {
+      final headers = <String, String>{'Content-Type': 'application/json'};
+      if (tenantId != null && tenantId!.isNotEmpty) {
+        headers['X-Tenant-Id'] = tenantId!;
+      }
+      final res = await http
+          .post(
+            uri,
+            headers: headers,
+            body: jsonEncode(<String, dynamic>{
+              'email': email,
+              'password': password,
+              'confirmPassword': confirmPassword,
+              'token': token,
+            }),
+          )
+          .timeout(_connectTimeout);
+
+      if (res.statusCode != 200) {
+        throw Exception('Reset password failed: HTTP ${res.statusCode} at $uri');
+      }
+    } on TimeoutException {
+      throw Exception('Reset password failed: timeout connecting to $uri.');
+    } catch (e) {
+      throw Exception('Reset password failed: $e');
+    }
+  }
+
   Future<LoginResponse> login({
     required String username,
     required String password,
@@ -30,7 +114,7 @@ class AuthApi {
             headers: headers,
             body: jsonEncode({'userName': username, 'password': password}),
           )
-          .timeout(const Duration(seconds: 15));
+          .timeout(_loginTimeout);
       // Handle non-200 responses gracefully.
       if (res.statusCode != 200) {
         throw Exception('Login failed: HTTP ${res.statusCode} at $uri');
@@ -70,7 +154,7 @@ class AuthApi {
             headers: headers,
             body: jsonEncode({'companyId': companyId, 'userName': userName}),
           )
-          .timeout(const Duration(seconds: 15));
+          .timeout(_connectTimeout);
       if (res.statusCode != 200) {
         throw Exception('Select company failed: HTTP ${res.statusCode} at $uri');
       }

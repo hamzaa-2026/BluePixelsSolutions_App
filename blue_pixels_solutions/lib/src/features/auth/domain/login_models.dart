@@ -14,6 +14,7 @@ class LoginResponse {
   final int userId;
   final List<UserRole> userRoles;
   final List<UserCompany> userCompanies;
+  final List<GroupMenu> groupedMenusList;
   LoginResponse({
     required this.userName,
     required this.email,
@@ -22,19 +23,24 @@ class LoginResponse {
     required this.userId,
     required this.userRoles,
     required this.userCompanies,
+    required this.groupedMenusList,
   });
   factory LoginResponse.fromJson(Map<String, dynamic> json) {
+    final dynamic rawUserId = json['userId'] ?? json['id'];
     return LoginResponse(
       userName: json['userName'] ?? json['username'] ?? '',
       email: json['email'] ?? json['userEmail'] ?? json['mail'] ?? '',
       token: json['token'] ?? '',
       userType: json['userType'] ?? '',
-      userId: json['userId'] is int ? json['userId'] : int.tryParse('${json['userId']}') ?? 0,
+      userId: rawUserId is int ? rawUserId : int.tryParse('$rawUserId') ?? 0,
       userRoles: (json['userRoles'] as List? ?? [])
           .map((e) => UserRole.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList(),
       userCompanies: (json['userCompanies'] as List? ?? [])
           .map((e) => UserCompany.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList(),
+      groupedMenusList: (json['groupedMenusList'] as List? ?? [])
+          .map((e) => GroupMenu.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList(),
     );
   }
@@ -141,6 +147,12 @@ class GroupMenu {
             .map((e) => SysSubMenu.fromJson(Map<String, dynamic>.from(e as Map)))
             .toList(),
       );
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'id': id,
+        'menuName': menuName,
+        'sysSubMenu': sysSubMenu.map((s) => s.toJson()).toList(),
+      };
 }
 
 /// A leaf menu entry with permissions.
@@ -172,6 +184,16 @@ class SysSubMenu {
         isUpdateAllowed: json['isUpdateAllowed'] ?? false,
         isDeleteAllowed: json['isDeleteAllowed'] ?? false,
       );
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'id': id,
+        'menuName': menuName,
+        'controllerName': controllerName,
+        'isCreateAllowed': isCreateAllowed,
+        'isReadAllowed': isReadAllowed,
+        'isUpdateAllowed': isUpdateAllowed,
+        'isDeleteAllowed': isDeleteAllowed,
+      };
 }
 
 /// Subscription details for the company.

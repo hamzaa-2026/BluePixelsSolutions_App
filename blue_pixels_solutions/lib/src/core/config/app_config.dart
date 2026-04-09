@@ -4,7 +4,8 @@ class AppConfig {
 
   static const String apiBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'http://91.208.122.133:8081',
+    // Default to the new gateway base URL (can be overridden via --dart-define).
+    defaultValue: 'http://100.98.132.98:9090',
   );
 }
 

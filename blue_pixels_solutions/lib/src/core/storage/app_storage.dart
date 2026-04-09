@@ -13,8 +13,20 @@ class AppStorage {
   static const _kToken = 'auth_token';
   static const _kUserName = 'auth_user_name';
   static const _kUserEmail = 'auth_user_email';
+  static const _kUserPhone = 'user_phone';
+  static const _kUserId = 'user_id';
+  static const _kUserProfileImagePath = 'user_profile_image_path';
+  static const _kUserProfileImageUrl = 'user_profile_image_url';
+  static const _kGroupedMenusJson = 'grouped_menus_json';
 
   static const FlutterSecureStorage _secure = FlutterSecureStorage();
+
+  /// Forces Flutter's SharedPreferences cache to refresh from disk.
+  /// Needed when native Android code updates SharedPreferences while Flutter is backgrounded.
+  static Future<void> reload() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+  }
   static Future<void> saveCompanyId(int companyId) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt(_kCompanyId, companyId);
@@ -101,5 +113,81 @@ class AppStorage {
   static Future<void> clearUserEmail() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_kUserEmail);
+  }
+
+  static Future<void> saveUserPhone(String phone) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kUserPhone, phone);
+  }
+
+  static Future<String?> getUserPhone() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_kUserPhone);
+  }
+
+  static Future<void> clearUserPhone() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_kUserPhone);
+  }
+
+  static Future<void> saveUserId(int userId) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_kUserId, userId);
+  }
+
+  static Future<int?> getUserId() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!prefs.containsKey(_kUserId)) return null;
+    return prefs.getInt(_kUserId);
+  }
+
+  static Future<void> clearUserId() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_kUserId);
+  }
+
+  static Future<void> saveUserProfileImagePath(String path) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kUserProfileImagePath, path);
+  }
+
+  static Future<String?> getUserProfileImagePath() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_kUserProfileImagePath);
+  }
+
+  static Future<void> clearUserProfileImagePath() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_kUserProfileImagePath);
+  }
+
+  static Future<void> saveUserProfileImageUrl(String url) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kUserProfileImageUrl, url);
+  }
+
+  static Future<String?> getUserProfileImageUrl() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_kUserProfileImageUrl);
+  }
+
+  static Future<void> clearUserProfileImageUrl() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_kUserProfileImageUrl);
+  }
+
+  static Future<void> saveGroupedMenusJson(String json) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kGroupedMenusJson, json);
+  }
+
+  static Future<String?> getGroupedMenusJson() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_kGroupedMenusJson);
+  }
+
+  static Future<void> clearGroupedMenusJson() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_kGroupedMenusJson);
   }
 }
