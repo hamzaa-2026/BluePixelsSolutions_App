@@ -1,4 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ic_launcher_background">#FFFFFF</color>
+    <color name="estatesuite_primary">#2196F3</color>
+    <color name="estatesuite_accent">#FB923C</color>
+    <color name="estatesuite_surface">#FFFFFF</color>
+    <color name="estatesuite_surface_alt">#F3F4FB</color>
+    <color name="estatesuite_text_primary">#111827</color>
+    <color name="estatesuite_text_secondary">#6B7280</color>
+    <color name="estatesuite_outline">#E5E7EB</color>
+    <color name="estatesuite_readonly_bg">#F9FAFB</color>
 </resources>

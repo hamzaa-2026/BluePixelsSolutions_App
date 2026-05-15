@@ -15,4 +15,25 @@
     <style name="NormalTheme" parent="@android:style/Theme.Light.NoTitleBar">
         <item name="android:windowBackground">?android:colorBackground</item>
     </style>
+
+    <style name="ShapeAppearanceOverlay.App.Circle" parent="ShapeAppearance.MaterialComponents.SmallComponent">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">50%</item>
+    </style>
+
+    <style name="Widget.EstateSuite.TextInputLayout.Outlined" parent="Widget.MaterialComponents.TextInputLayout.OutlinedBox">
+        <item name="boxBackgroundColor">@color/estatesuite_surface</item>
+        <item name="boxStrokeColor">@color/estatesuite_outline</item>
+        <item name="hintTextColor">@color/estatesuite_text_secondary</item>
+    </style>
+
+    <style name="Widget.EstateSuite.TextInputLayout.Outlined.ReadOnly" parent="Widget.EstateSuite.TextInputLayout.Outlined">
+        <item name="boxBackgroundColor">@color/estatesuite_readonly_bg</item>
+        <item name="boxStrokeColor">@color/estatesuite_outline</item>
+    </style>
+
+    <style name="Widget.EstateSuite.PrimaryButton" parent="Widget.MaterialComponents.Button">
+        <item name="android:backgroundTint">@color/estatesuite_primary</item>
+        <item name="android:textColor">@android:color/white</item>
+    </style>
 </resources>

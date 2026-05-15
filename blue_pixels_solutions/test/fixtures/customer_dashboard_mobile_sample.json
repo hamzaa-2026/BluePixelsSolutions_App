@@ -1,0 +1,49 @@
+{
+  "ResponseObject": {
+    "Kpis": [
+      {
+        "Key": "SalesMtd",
+        "Title": "Sales (MTD)",
+        "Value": 100000.0,
+        "Subtitle": "Invoices: 3 | Total: 3"
+      },
+      {
+        "Key": "SaleReceiptsMtd",
+        "Title": "Sale receipts (MTD)",
+        "Value": 100000.0,
+        "Subtitle": "Today: 0 | MTD: 0"
+      },
+      {
+        "Key": "PrInvoicesMtd",
+        "Title": "PR invoices (MTD)",
+        "Value": 341250.0,
+        "Subtitle": "YTD: 341,250"
+      },
+      {
+        "Key": "PrPaymentsMtd",
+        "Title": "PR payments (MTD)",
+        "Value": 211050.0,
+        "Subtitle": "Net cash: -111,050"
+      }
+    ],
+    "Chart": {
+      "Labels": ["2025-06", "2025-07", "2025-12", "2026-05"],
+      "Series": [
+        { "Name": "Sales", "Points": [0, 0, 0, 100000] },
+        { "Name": "PR expenses", "Points": [0, 0, 0, 341250] }
+      ]
+    },
+    "RecentSalesInvoices": [
+      { "Id": 1, "Code": "SI-1", "Date": "2026-01-02", "Amount": 100000, "DocumentType": "SaleInvoice" }
+    ],
+    "RecentSaleReceipts": [
+      { "Id": 10001, "Code": "SR-10001", "Date": "2026-01-05", "Amount": 100000, "DocumentType": "SaleReceipt" }
+    ],
+    "RecentPrInvoices": [
+      { "Id": 10, "Code": "PRI-1", "Date": "2026-01-03", "Amount": 50000, "DocumentType": "PrInvoice" }
+    ],
+    "RecentPrPayments": [
+      { "Id": 20, "Code": "TEMP/001", "Date": "2026-01-04", "Amount": 105525, "DocumentType": "PrPayment" }
+    ]
+  }
+}

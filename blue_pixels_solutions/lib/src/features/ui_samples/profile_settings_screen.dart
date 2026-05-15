@@ -66,6 +66,7 @@ class ProfileSettingsScreen extends StatelessWidget {
                       await AppStorage.clearUserName();
                       await AppStorage.clearCompanyId();
                       await AppStorage.clearBranch();
+                      await AppStorage.clearCustomerPortalSession();
                       if (!context.mounted) return;
                       Navigator.of(context).pushAndRemoveUntil(
                         MaterialPageRoute(builder: (_) => StartGate(tenantId: tenantId)),

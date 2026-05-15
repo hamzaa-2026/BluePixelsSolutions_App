@@ -153,7 +153,7 @@ class _SysMenuAsyncPageState extends State<SysMenuAsyncPage> {
             borderRadius: BorderRadius.circular(8),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withOpacity(0.08),
+                color: Colors.black.withValues(alpha: 0.08),
                 blurRadius: 10,
                 offset: const Offset(0, 4),
               ),
@@ -175,7 +175,7 @@ class _SysMenuAsyncPageState extends State<SysMenuAsyncPage> {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
             gradient: LinearGradient(
-              colors: [Colors.white.withOpacity(0.22), Colors.white.withOpacity(0.14)],
+              colors: [Colors.white.withValues(alpha: 0.22), Colors.white.withValues(alpha: 0.14)],
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
             ),
@@ -183,7 +183,7 @@ class _SysMenuAsyncPageState extends State<SysMenuAsyncPage> {
             border: Border.all(color: Colors.white24),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withOpacity(0.12),
+                color: Colors.black.withValues(alpha: 0.12),
                 blurRadius: 18,
                 offset: const Offset(0, 10),
               ),
@@ -416,7 +416,7 @@ class _SysMenuAsyncPageState extends State<SysMenuAsyncPage> {
           padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
           decoration: BoxDecoration(
             gradient: LinearGradient(
-              colors: [Colors.white, _cPrimary.withOpacity(0.06)],
+              colors: [Colors.white, _cPrimary.withValues(alpha: 0.06)],
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
             ),
@@ -431,7 +431,7 @@ class _SysMenuAsyncPageState extends State<SysMenuAsyncPage> {
                   border: Border.all(color: AppColors.borderSubtle),
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withOpacity(0.06),
+                      color: Colors.black.withValues(alpha: 0.06),
                       blurRadius: 18,
                       offset: const Offset(0, 10),
                     ),
@@ -580,7 +580,7 @@ class _SysMenuAsyncPageState extends State<SysMenuAsyncPage> {
                                 border: Border.all(color: AppColors.borderSubtle),
                                 boxShadow: [
                                   BoxShadow(
-                                    color: Colors.black.withOpacity(0.06),
+                                    color: Colors.black.withValues(alpha: 0.06),
                                     blurRadius: 18,
                                     offset: const Offset(0, 10),
                                   ),
@@ -595,7 +595,7 @@ class _SysMenuAsyncPageState extends State<SysMenuAsyncPage> {
                                   headingRowHeight: 46,
                                   dataRowMinHeight: 46,
                                   dataRowMaxHeight: 58,
-                                  headingRowColor: MaterialStateProperty.all(const Color(0xFFF6F8FC)),
+                                  headingRowColor: WidgetStateProperty.all(const Color(0xFFF6F8FC)),
                                   headingTextStyle: headingStyle,
                                   dataTextStyle: cellStyle,
                                   border: TableBorder(
@@ -622,7 +622,7 @@ class _SysMenuAsyncPageState extends State<SysMenuAsyncPage> {
                                     final status = r['status'] ?? r['Status'] ?? '';
                                     final bg = (idx % 2 == 0) ? Colors.white : const Color(0xFFFBFCFF);
                                     return DataRow(
-                                      color: MaterialStateProperty.all(bg),
+                                      color: WidgetStateProperty.all(bg),
                                       cells: [
                                         DataCell(Text('$id')),
                                         DataCell(
@@ -697,7 +697,7 @@ class _SysMenuAsyncPageState extends State<SysMenuAsyncPage> {
               borderRadius: const BorderRadius.only(topLeft: Radius.circular(16), topRight: Radius.circular(16)),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withOpacity(0.08),
+                  color: Colors.black.withValues(alpha: 0.08),
                   blurRadius: 18,
                   offset: const Offset(0, -8),
                 ),
@@ -706,7 +706,7 @@ class _SysMenuAsyncPageState extends State<SysMenuAsyncPage> {
             child: LayoutBuilder(
               builder: (context, c) {
                 final isNarrow = c.maxWidth < 360;
-                final textStyle = Theme.of(context).textTheme.bodySmall?.copyWith(color: Colors.white.withOpacity(0.92));
+                final textStyle = Theme.of(context).textTheme.bodySmall?.copyWith(color: Colors.white.withValues(alpha: 0.92));
                 final totalText = Text(total > 0 ? 'Total: $total' : 'Total: —', style: textStyle);
                 final pageText = Text('$_pageIndex / $_pageCount', style: textStyle);
 

@@ -1,0 +1,207 @@
+openapi: 3.0.3
+info:
+  title: Customer mobile dashboard (contract sketch)
+  description: |
+    Contract artifacts for aligning the Flutter app with the web Customer dashboard.
+    The mobile app today calls Finance API on `API_BASE_URL` (see AppConfig; default :9091).
+
+    **Swagger UI (authoritative contracts):**
+    - Customer / Finance: http://91.208.122.133:9091/swagger/index.html
+    - Admin / Auth: http://91.208.122.133:8081/swagger/index.html
+
+    **Already implemented in the app (reuse):**
+    - `POST /api/AccAccountDashboard/dashboard` — body: CompanyId, optional DateFrom/DateTo
+    - `POST /api/AccAccountDashboard/realestate` — same body shape
+
+    **Recommended addition (optional):** one aggregated endpoint so the app does not
+    depend on undocumented web-only MVC routes used by `http://91.208.122.133:9090/Customer`.
+  version: 0.1.0
+
+servers:
+  - url: http://91.208.122.133:9091
+    description: Customer Finance API — Swagger http://91.208.122.133:9091/swagger/index.html
+  - url: http://91.208.122.133:8081
+    description: Admin Auth API — Swagger http://91.208.122.133:8081/swagger/index.html
+
+paths:
+  /api/AccAccountDashboard/dashboard:
+    post:
+      summary: Finance dashboard payload (existing mobile usage)
+      operationId: accAccountDashboard
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DashboardDateFilterBody'
+      responses:
+        '200':
+          description: Wrapped or raw map; client uses ApiResponse.asMap
+          content:
+            application/json:
+              schema:
+                type: object
+
+  /api/AccAccountDashboard/realestate:
+    post:
+      summary: Real-estate dashboard payload (existing mobile usage)
+      operationId: accAccountDashboardRealEstate
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DashboardDateFilterBody'
+      responses:
+        '200':
+          description: Wrapped or raw map
+          content:
+            application/json:
+              schema:
+                type: object
+
+  /api/CustomerMobileDashboard/summary:
+    post:
+      summary: Aggregated Customer home (proposed — publish on team Swagger when implemented)
+      description: |
+        Single response combining KPIs, chart series, and recent lists for mobile v1.
+        Path/name is indicative; align with Finance controller naming conventions.
+      operationId: customerMobileDashboardSummary
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CustomerMobileDashboardRequest'
+      responses:
+        '200':
+          description: Standard ResponseObject envelope optional
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomerMobileDashboardResponse'
+
+components:
+  schemas:
+    DashboardDateFilterBody:
+      type: object
+      required:
+        - CompanyId
+      properties:
+        CompanyId:
+          type: integer
+        DateFrom:
+          type: string
+          format: date-time
+          nullable: true
+        DateTo:
+          type: string
+          format: date-time
+          nullable: true
+
+    CustomerMobileDashboardRequest:
+      allOf:
+        - $ref: '#/components/schemas/DashboardDateFilterBody'
+      properties:
+        BranchId:
+          type: integer
+          nullable: true
+        Search:
+          type: string
+          nullable: true
+        FiscalYear:
+          type: integer
+          nullable: true
+          description: Optional if server derives from DateFrom/DateTo only
+        ChartMonths:
+          type: integer
+          default: 12
+          description: Number of months for trend series
+
+    CustomerMobileDashboardResponse:
+      type: object
+      properties:
+        ResponseObject:
+          $ref: '#/components/schemas/CustomerMobileDashboardPayload'
+        responseObject:
+          $ref: '#/components/schemas/CustomerMobileDashboardPayload'
+
+    CustomerMobileDashboardPayload:
+      type: object
+      properties:
+        Kpis:
+          type: array
+          items:
+            $ref: '#/components/schemas/KpiTile'
+        Chart:
+          $ref: '#/components/schemas/MonthlyTrendChart'
+        RecentSalesInvoices:
+          type: array
+          items:
+            $ref: '#/components/schemas/RecentDocumentRow'
+        RecentSaleReceipts:
+          type: array
+          items:
+            $ref: '#/components/schemas/RecentDocumentRow'
+        RecentPrInvoices:
+          type: array
+          items:
+            $ref: '#/components/schemas/RecentDocumentRow'
+        RecentPrPayments:
+          type: array
+          items:
+            $ref: '#/components/schemas/RecentDocumentRow'
+
+    KpiTile:
+      type: object
+      properties:
+        Key:
+          type: string
+          example: SalesMtd
+        Title:
+          type: string
+        Value:
+          type: number
+        Subtitle:
+          type: string
+          nullable: true
+
+    MonthlyTrendChart:
+      type: object
+      properties:
+        Labels:
+          type: array
+          items:
+            type: string
+          description: Month labels e.g. Jun 2025 ... May 2026
+        Series:
+          type: array
+          items:
+            type: object
+            properties:
+              Name:
+                type: string
+              Points:
+                type: array
+                items:
+                  type: number
+
+    RecentDocumentRow:
+      type: object
+      properties:
+        Id:
+          type: integer
+        Code:
+          type: string
+          nullable: true
+        Date:
+          type: string
+          format: date
+          nullable: true
+        Amount:
+          type: number
+          nullable: true
+        DocumentType:
+          type: string
+          nullable: true
+          description: Helps mobile navigate to existing detail APIs

@@ -1,0 +1,165 @@
+openapi: 3.0.3
+info:
+  title: Finance API — Merged workflow pending queue
+  description: |
+    Contract for `POST /api/WorkflowAllocation/pending` on the Finance service (e.g. port 9091).
+    Mobile app consumes this to show cross-module approvals without N× full `getbycompanyid` list calls.
+  version: 1.0.0
+servers:
+  - url: http://91.208.122.133:9091
+paths:
+  /api/WorkflowAllocation/pending:
+    post:
+      tags: [WorkflowAllocation]
+      summary: List pending workflow documents (paged, all modules)
+      operationId: WorkflowAllocation_Pending
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PendingApprovalsRequest'
+            examples:
+              default:
+                value:
+                  CompanyId: 1
+                  BranchId: null
+                  UserId: 42
+                  Skip: 0
+                  Take: 25
+                  Search: ""
+                  DocumentTypes: []
+      responses:
+        '200':
+          description: Standard wrapped response; ResponseObject holds page.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WrappedPendingApprovalsResponse'
+components:
+  schemas:
+    PendingApprovalsRequest:
+      type: object
+      required: [CompanyId, Skip, Take]
+      properties:
+        CompanyId:
+          type: integer
+        BranchId:
+          type: integer
+          nullable: true
+        UserId:
+          type: integer
+          description: Current user; server may use token instead.
+          nullable: true
+        Skip:
+          type: integer
+          minimum: 0
+        Take:
+          type: integer
+          minimum: 1
+          maximum: 500
+        Search:
+          type: string
+          nullable: true
+        DocumentTypes:
+          type: array
+          items:
+            type: string
+          description: Optional filter (controller names / document types).
+    PendingApprovalRow:
+      type: object
+      required: [DocumentType, DocumentId]
+      properties:
+        DocumentType:
+          type: string
+          example: SaleInvoice
+        DocumentId:
+          type: integer
+        WorkflowId:
+          type: integer
+          nullable: true
+        WorkflowName:
+          type: string
+          nullable: true
+        DocumentName:
+          type: string
+          nullable: true
+        CurrentStateId:
+          type: integer
+          nullable: true
+        CurrentStateName:
+          type: string
+          nullable: true
+        CurrentStateIsEnd:
+          type: boolean
+          description: If true, row should not appear in pending inbox.
+        Title:
+          type: string
+          nullable: true
+        Subtitle:
+          type: string
+          nullable: true
+        UpdatedOn:
+          type: string
+          format: date-time
+          nullable: true
+        AttachmentCount:
+          type: integer
+          nullable: true
+        TransactionSummary:
+          type: object
+          additionalProperties: true
+          description: Optional key/value snapshot for list UI and summary section.
+        AvailableActions:
+          type: array
+          items:
+            $ref: '#/components/schemas/PendingApprovalActionDto'
+    PendingApprovalActionDto:
+      type: object
+      required: [ActionId, ActionName]
+      properties:
+        TransitionId:
+          type: integer
+          nullable: true
+        FromStateId:
+          type: integer
+          nullable: true
+        ToStateId:
+          type: integer
+          nullable: true
+        ToStateName:
+          type: string
+          nullable: true
+        ActionId:
+          type: integer
+        ActionName:
+          type: string
+        ActionLabel:
+          type: string
+          nullable: true
+    PendingApprovalsPage:
+      type: object
+      required: [Items, TotalCount]
+      properties:
+        Items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PendingApprovalRow'
+        TotalCount:
+          type: integer
+          minimum: 0
+    WrappedPendingApprovalsResponse:
+      type: object
+      properties:
+        StatusCode:
+          type: integer
+        ResponseMessage:
+          type: string
+        ResponseType:
+          type: string
+        ResponseObject:
+          oneOf:
+            - $ref: '#/components/schemas/PendingApprovalsPage'
+            - type: array
+              items:
+                $ref: '#/components/schemas/PendingApprovalRow'

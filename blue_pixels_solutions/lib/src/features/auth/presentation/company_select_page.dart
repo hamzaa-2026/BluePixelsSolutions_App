@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../domain/login_models.dart';
 import '../data/auth_api.dart';
+import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_spacing.dart';
 import '../../../core/storage/app_storage.dart';
 import '../../../ui/widgets/footer_brand.dart';
 import 'branch_select_page.dart';
@@ -37,26 +39,26 @@ class _CompanySelectPageState extends State<CompanySelectPage> {
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  colors: [Color(0xFF0f172a), Color(0xFF1f2937), Color(0xFF111827)],
+                  colors: [AppColors.primaryDark, AppColors.primaryBlue, AppColors.primaryDark],
                 ),
               ),
             ),
           ),
-          Container(color: Colors.black.withValues(alpha: 0.45)),
+          Container(color: AppColors.primaryDark.withValues(alpha: 0.55)),
           Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 420),
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24),
+                padding: const EdgeInsets.symmetric(horizontal: 20),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     CircleAvatar(
                       radius: 44,
-                      backgroundColor: Colors.white,
+                      backgroundColor: AppColors.cardBackground,
                       child: ClipOval(
                         child: Container(
-                          color: Colors.white,
+                          color: AppColors.cardBackground,
                           alignment: Alignment.center,
                           child: ClipRect(
                             child: Align(
@@ -68,16 +70,19 @@ class _CompanySelectPageState extends State<CompanySelectPage> {
                                 'assets/images/estatesuite_logo.png',
                                 fit: BoxFit.contain,
                                 errorBuilder: (context, error, stack) =>
-                                    const Icon(Icons.apartment, size: 40, color: Colors.teal),
+                                    const Icon(Icons.apartment, size: 40, color: AppColors.primaryBlue),
                               ),
                             ),
                           ),
                         ),
                       ),
                     ),
-                    const SizedBox(height: 16),
-                    Text('Select Company', style: theme.textTheme.headlineSmall?.copyWith(color: Colors.white)),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: kSpaceMD),
+                    Text(
+                      'Select Company',
+                      style: theme.textTheme.headlineSmall?.copyWith(color: AppColors.cardBackground),
+                    ),
+                    const SizedBox(height: kSpaceMD),
                     // Dropdown populated from LoginResponse.userCompanies.
                     _CompanyDropdown(
                       companies: widget.login.userCompanies,
@@ -86,7 +91,7 @@ class _CompanySelectPageState extends State<CompanySelectPage> {
                     ),
                     const SizedBox(height: 20),
                     _GradientLoginButton(
-                      label: 'LOG IN',
+                      label: 'Continue',
                       onPressed: _selectedCompanyId == null
                           ? null
                           : () async {
@@ -138,7 +143,12 @@ class _CompanySelectPageState extends State<CompanySelectPage> {
           Positioned(
             top: 28,
             left: 16,
-            child: SafeArea(child: Text('ESTATESUITE', style: theme.textTheme.titleMedium?.copyWith(color: Colors.tealAccent))),
+            child: SafeArea(
+              child: Text(
+                'ESTATESUITE',
+                style: theme.textTheme.titleMedium?.copyWith(color: AppColors.cardBackground),
+              ),
+            ),
           ),
         ],
       ),
@@ -162,19 +172,19 @@ class _CompanyDropdown extends StatelessWidget {
               ))
           .toList(),
       onChanged: onChanged,
-      style: const TextStyle(color: Colors.white),
-      dropdownColor: Colors.black87,
+      style: const TextStyle(color: AppColors.cardBackground),
+      dropdownColor: AppColors.primaryDark,
       decoration: InputDecoration(
         filled: true,
-        fillColor: Colors.white.withValues(alpha: 0.15),
+        fillColor: AppColors.cardBackground.withValues(alpha: 0.15),
         contentPadding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(40),
-          borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.6)),
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(color: AppColors.cardBackground.withValues(alpha: 0.6)),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(40),
-          borderSide: const BorderSide(color: Colors.tealAccent, width: 1.2),
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: AppColors.primaryBlue, width: 1.2),
         ),
       ),
     );
@@ -191,14 +201,17 @@ class _GradientLoginButton extends StatelessWidget {
       height: 52,
       width: double.infinity,
       decoration: BoxDecoration(
-        gradient: const LinearGradient(colors: [Color(0xFF1de9b6), Color(0xFF00bcd4)]),
-        borderRadius: BorderRadius.circular(40),
+        gradient: const LinearGradient(colors: [AppColors.primaryBlue, AppColors.accent]),
+        borderRadius: BorderRadius.circular(14),
         boxShadow: [
           BoxShadow(color: Colors.black.withValues(alpha: 0.25), blurRadius: 12, offset: const Offset(0, 6)),
         ],
       ),
       child: Center(
-        child: Text(label, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w600)),
+        child: Text(
+          label,
+          style: const TextStyle(color: AppColors.cardBackground, fontSize: 16, fontWeight: FontWeight.w600),
+        ),
       ),
     );
     return GestureDetector(onTap: onPressed, child: AbsorbPointer(absorbing: onPressed == null, child: button));

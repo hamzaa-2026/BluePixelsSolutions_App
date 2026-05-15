@@ -78,6 +78,9 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       // Persist session artifacts for auto-login (token + username).
       await AppStorage.saveToken(resp.token);
       await AppStorage.saveUserName(resp.userName);
+      if (resp.userType.trim().isNotEmpty) {
+        await AppStorage.saveUserType(resp.userType.trim());
+      }
       if (resp.userId > 0) {
         await AppStorage.saveUserId(resp.userId);
       }
@@ -92,12 +95,17 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         await AppStorage.clearGroupedMenusJson();
       }
       if (!mounted) return;
-      final username = resp.userName.trim().isNotEmpty ? resp.userName.trim() : _email.text.trim();
-      ref.read(notificationProvider.notifier).add(
+      final username = resp.userName.trim().isNotEmpty
+          ? resp.userName.trim()
+          : _email.text.trim();
+      ref
+          .read(notificationProvider.notifier)
+          .add(
             AppNotification(
               id: DateTime.now().millisecondsSinceEpoch.toString(),
               title: 'Login successful',
-              body: 'Welcome back, $username! You are logged in to ${widget.tenantId}.',
+              body:
+                  'Welcome back, $username! You are logged in to ${widget.tenantId}.',
               createdAt: DateTime.now(),
               isRead: false,
               type: NotificationType.loginSuccess,
@@ -121,10 +129,14 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       // New API can return menus in login response (admin, etc).
       // If no companies are provided, go straight to the main menu.
       if (resp.userCompanies.isEmpty) {
+        await AppStorage.saveCustomerPortalSession(false);
+        if (!mounted) return;
         Navigator.of(context).pushReplacement(
           MaterialPageRoute(
             builder: (_) => MainMenuPage(
-              companyName: resp.userType.trim().isNotEmpty ? resp.userType.trim() : 'Admin Portal',
+              companyName: resp.userType.trim().isNotEmpty
+                  ? resp.userType.trim()
+                  : 'Admin Portal',
               // Admin login has no branch context. Hide this line on the menu screen.
               branchName: '',
             ),
@@ -135,7 +147,8 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       // Otherwise, continue the existing company selection flow.
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(
-          builder: (_) => CompanySelectPage(tenantId: widget.tenantId, login: resp),
+          builder: (_) =>
+              CompanySelectPage(tenantId: widget.tenantId, login: resp),
         ),
       );
     } catch (e) {
@@ -146,7 +159,8 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     }
   }
 
-  bool get _canSubmit => !_loading && _email.text.trim().isNotEmpty && _password.text.isNotEmpty;
+  bool get _canSubmit =>
+      !_loading && _email.text.trim().isNotEmpty && _password.text.isNotEmpty;
 
   @override
   Widget build(BuildContext context) {
@@ -164,7 +178,11 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                   gradient: LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
-                    colors: [AppColors.primaryDark, AppColors.primaryBlue, AppColors.primaryDark],
+                    colors: [
+                      AppColors.primaryDark,
+                      AppColors.primaryBlue,
+                      AppColors.primaryDark,
+                    ],
                   ),
                 ),
               );
@@ -196,7 +214,11 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                                 'assets/images/estatesuite_logo.png',
                                 fit: BoxFit.contain,
                                 errorBuilder: (context, error, stack) =>
-                                    const Icon(Icons.apartment, size: 40, color: AppColors.primaryBlue),
+                                    const Icon(
+                                      Icons.apartment,
+                                      size: 40,
+                                      color: AppColors.primaryBlue,
+                                    ),
                               ),
                             ),
                           ),
@@ -204,7 +226,12 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                       ),
                     ),
                     const SizedBox(height: kSpaceMD),
-                    Text('Log in', style: theme.textTheme.headlineSmall?.copyWith(color: AppColors.cardBackground)),
+                    Text(
+                      'Log in',
+                      style: theme.textTheme.headlineSmall?.copyWith(
+                        color: AppColors.cardBackground,
+                      ),
+                    ),
                     const SizedBox(height: kSpaceMD),
                     if (_error != null)
                       Container(
@@ -215,7 +242,12 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                           color: AppColors.warningAmber.withValues(alpha: 0.9),
                           borderRadius: BorderRadius.circular(12),
                         ),
-                        child: Text(_error!, style: const TextStyle(color: AppColors.cardBackground)),
+                        child: Text(
+                          _error!,
+                          style: const TextStyle(
+                            color: AppColors.cardBackground,
+                          ),
+                        ),
                       ),
                     _PillTextField(
                       controller: _email,
@@ -231,7 +263,8 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                       hint: 'Enter Password',
                       icon: Icons.lock_outline,
                       obscure: _obscure,
-                      onToggleObscure: () => setState(() => _obscure = !_obscure),
+                      onToggleObscure: () =>
+                          setState(() => _obscure = !_obscure),
                       keyboardType: TextInputType.visiblePassword,
                       enableSuggestions: false,
                       autocorrect: false,
@@ -259,16 +292,22 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                               },
                         style: TextButton.styleFrom(
                           foregroundColor: AppColors.cardBackground,
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         ),
                         child: Text(
                           'Forgot password?',
                           style: theme.textTheme.bodySmall?.copyWith(
-                            color: AppColors.cardBackground.withValues(alpha: 0.92),
+                            color: AppColors.cardBackground.withValues(
+                              alpha: 0.92,
+                            ),
                             fontWeight: FontWeight.w600,
                             decoration: TextDecoration.underline,
-                            decorationColor: AppColors.cardBackground.withValues(alpha: 0.7),
+                            decorationColor: AppColors.cardBackground
+                                .withValues(alpha: 0.7),
                           ),
                         ),
                       ),
@@ -292,7 +331,9 @@ class _LoginPageState extends ConsumerState<LoginPage> {
             child: SafeArea(
               child: Text(
                 'ESTATESUITE',
-                style: theme.textTheme.titleMedium?.copyWith(color: AppColors.cardBackground),
+                style: theme.textTheme.titleMedium?.copyWith(
+                  color: AppColors.cardBackground,
+                ),
               ),
             ),
           ),
@@ -341,7 +382,9 @@ class _PillTextField extends StatelessWidget {
       style: const TextStyle(color: AppColors.cardBackground),
       decoration: InputDecoration(
         hintText: hint,
-        hintStyle: TextStyle(color: AppColors.cardBackground.withValues(alpha: 0.9)),
+        hintStyle: TextStyle(
+          color: AppColors.cardBackground.withValues(alpha: 0.9),
+        ),
         filled: true,
         fillColor: AppColors.cardBackground.withValues(alpha: 0.15),
         prefixIcon: Icon(icon, color: AppColors.cardBackground),
@@ -349,17 +392,31 @@ class _PillTextField extends StatelessWidget {
             ? null
             : IconButton(
                 onPressed: onToggleObscure,
-                icon: Icon(obscure ? Icons.visibility_off : Icons.visibility, color: AppColors.cardBackground),
+                icon: Icon(
+                  obscure ? Icons.visibility_off : Icons.visibility,
+                  color: AppColors.cardBackground,
+                ),
               ),
-        suffixIconConstraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-        contentPadding: const EdgeInsets.symmetric(vertical: 18, horizontal: kSpaceMD),
+        suffixIconConstraints: const BoxConstraints(
+          minWidth: 48,
+          minHeight: 48,
+        ),
+        contentPadding: const EdgeInsets.symmetric(
+          vertical: 18,
+          horizontal: kSpaceMD,
+        ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(color: AppColors.cardBackground.withValues(alpha: 0.6)),
+          borderSide: BorderSide(
+            color: AppColors.cardBackground.withValues(alpha: 0.6),
+          ),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: AppColors.primaryBlue, width: 1.2),
+          borderSide: const BorderSide(
+            color: AppColors.primaryBlue,
+            width: 1.2,
+          ),
         ),
       ),
     );
@@ -376,20 +433,33 @@ class _GradientButton extends StatelessWidget {
       height: 52,
       width: double.infinity,
       decoration: BoxDecoration(
-        gradient: const LinearGradient(colors: [AppColors.primaryBlue, AppColors.accent]),
+        gradient: const LinearGradient(
+          colors: [AppColors.primaryBlue, AppColors.accent],
+        ),
         borderRadius: BorderRadius.circular(14),
         boxShadow: [
-          BoxShadow(color: Colors.black.withValues(alpha: 0.25), blurRadius: 12, offset: const Offset(0, 6)),
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.25),
+            blurRadius: 12,
+            offset: const Offset(0, 6),
+          ),
         ],
       ),
       child: Center(
         child: Text(
           label,
-          style: const TextStyle(color: AppColors.cardBackground, fontSize: 16, fontWeight: FontWeight.w600),
+          style: const TextStyle(
+            color: AppColors.cardBackground,
+            fontSize: 16,
+            fontWeight: FontWeight.w600,
+          ),
         ),
       ),
     );
     // Disable button by absorbing taps when onPressed is null (loading/invalid).
-    return GestureDetector(onTap: onPressed, child: AbsorbPointer(absorbing: onPressed == null, child: button));
+    return GestureDetector(
+      onTap: onPressed,
+      child: AbsorbPointer(absorbing: onPressed == null, child: button),
+    );
   }
 }

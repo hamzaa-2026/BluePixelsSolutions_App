@@ -1,4 +1,6 @@
 import 'dart:convert';
+
+import '../../../core/config/app_config.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/storage/app_storage.dart';
 import '../domain/property_models.dart';
@@ -6,7 +8,7 @@ import '../domain/property_availability.dart';
 
 class PropertyApi {
   final String baseUrl;
-  PropertyApi({this.baseUrl = 'http://91.208.122.133:8081'});
+  PropertyApi({this.baseUrl = AppConfig.apiBaseUrl});
   Future<ApiClient> _client() async {
     final token = await AppStorage.getToken();
     return ApiClient(baseUrl: baseUrl, token: token);

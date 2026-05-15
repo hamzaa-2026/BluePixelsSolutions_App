@@ -12,12 +12,17 @@ class AppStorage {
   static const _kBranchName = 'branch_name';
   static const _kToken = 'auth_token';
   static const _kUserName = 'auth_user_name';
+  static const _kUserType = 'auth_user_type';
   static const _kUserEmail = 'auth_user_email';
   static const _kUserPhone = 'user_phone';
   static const _kUserId = 'user_id';
   static const _kUserProfileImagePath = 'user_profile_image_path';
   static const _kUserProfileImageUrl = 'user_profile_image_url';
   static const _kGroupedMenusJson = 'grouped_menus_json';
+
+  /// True when the user is in the customer portal (company + branch context).
+  /// Set from [MainMenuPage] / StartGate; cleared on full logout.
+  static const _kCustomerPortalSession = 'session_customer_portal';
 
   static const FlutterSecureStorage _secure = FlutterSecureStorage();
 
@@ -27,6 +32,7 @@ class AppStorage {
     final prefs = await SharedPreferences.getInstance();
     await prefs.reload();
   }
+
   static Future<void> saveCompanyId(int companyId) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt(_kCompanyId, companyId);
@@ -58,19 +64,25 @@ class AppStorage {
     await prefs.remove(_kCompanyName);
   }
 
-  static Future<void> saveBranch({required int id, required String name}) async {
+  static Future<void> saveBranch({
+    required int id,
+    required String name,
+  }) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt(_kBranchId, id);
     await prefs.setString(_kBranchName, name);
   }
+
   static Future<int?> getBranchId() async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getInt(_kBranchId);
   }
+
   static Future<String?> getBranchName() async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getString(_kBranchName);
   }
+
   static Future<void> clearBranch() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_kBranchId);
@@ -80,9 +92,11 @@ class AppStorage {
   static Future<void> saveToken(String token) async {
     await _secure.write(key: _kToken, value: token);
   }
+
   static Future<String?> getToken() async {
     return _secure.read(key: _kToken);
   }
+
   static Future<void> clearToken() async {
     await _secure.delete(key: _kToken);
   }
@@ -91,13 +105,30 @@ class AppStorage {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kUserName, userName);
   }
+
   static Future<String?> getUserName() async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getString(_kUserName);
   }
+
   static Future<void> clearUserName() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_kUserName);
+  }
+
+  static Future<void> saveUserType(String userType) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kUserType, userType);
+  }
+
+  static Future<String?> getUserType() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_kUserType);
+  }
+
+  static Future<void> clearUserType() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_kUserType);
   }
 
   static Future<void> saveUserEmail(String email) async {
@@ -189,5 +220,22 @@ class AppStorage {
   static Future<void> clearGroupedMenusJson() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_kGroupedMenusJson);
+  }
+
+  static Future<void> saveCustomerPortalSession(bool isCustomerPortal) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kCustomerPortalSession, isCustomerPortal);
+  }
+
+  /// Whether the last main-menu session was customer portal; `null` if unset.
+  static Future<bool?> getCustomerPortalSession() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!prefs.containsKey(_kCustomerPortalSession)) return null;
+    return prefs.getBool(_kCustomerPortalSession);
+  }
+
+  static Future<void> clearCustomerPortalSession() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_kCustomerPortalSession);
   }
 }

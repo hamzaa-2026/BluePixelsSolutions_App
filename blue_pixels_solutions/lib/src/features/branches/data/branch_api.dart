@@ -1,10 +1,12 @@
 import 'dart:convert';
+
+import '../../../core/config/app_config.dart';
 import '../../../core/network/api_client.dart';
 import '../domain/branch_models.dart';
 
 class BranchApi {
   final String baseUrl;
-  BranchApi({this.baseUrl = 'http://91.208.122.133:9091'});
+  BranchApi({this.baseUrl = AppConfig.apiBaseUrl});
 
   Future<List<Branch>> getByCompanyId({
     required int companyId,
@@ -12,11 +14,10 @@ class BranchApi {
   }) async {
     final client = ApiClient(baseUrl: baseUrl, token: token);
     final headers = {'X-Company-Id': companyId.toString()};
-    // Try path style first
+    // Try the specific endpoint provided first
     final tries = <String>[
-      '/api/SysBranchUser/getbranchbycompanyid/$companyId',
       '/api/SysBranch/getbranchbycompanyid/$companyId',
-      '/api/SysBranch/getbranchbycompanyid?companyId=$companyId',
+      '/api/SysBranchUser/getbranchbycompanyid/$companyId',
     ];
     for (final path in tries) {
       final res = await client.get(path, headers: headers);

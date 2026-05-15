@@ -11,14 +11,12 @@ import '../../../core/config/app_config.dart';
 class AuthApi {
   final String baseUrl;
   final String? tenantId;
-  const AuthApi({this.baseUrl = AppConfig.apiBaseUrl, this.tenantId});
+  const AuthApi({this.baseUrl = AppConfig.authBaseUrl, this.tenantId});
 
   static const Duration _connectTimeout = Duration(seconds: 30);
   static const Duration _loginTimeout = Duration(seconds: 45);
 
-  Future<String?> forgetPassword({
-    required String email,
-  }) async {
+  Future<String?> forgetPassword({required String email}) async {
     final uri = Uri.parse('$baseUrl/api/Account/forgetpassword');
     try {
       final headers = <String, String>{'Content-Type': 'application/json'};
@@ -41,7 +39,9 @@ class AuthApi {
           .timeout(_connectTimeout);
 
       if (res.statusCode != 200) {
-        throw Exception('Forget password failed: HTTP ${res.statusCode} at $uri');
+        throw Exception(
+          'Forget password failed: HTTP ${res.statusCode} at $uri',
+        );
       }
 
       // Response schema isn't declared; commonly wrapped as { responseObject: ... }.
@@ -88,7 +88,9 @@ class AuthApi {
           .timeout(_connectTimeout);
 
       if (res.statusCode != 200) {
-        throw Exception('Reset password failed: HTTP ${res.statusCode} at $uri');
+        throw Exception(
+          'Reset password failed: HTTP ${res.statusCode} at $uri',
+        );
       }
     } on TimeoutException {
       throw Exception('Reset password failed: timeout connecting to $uri.');
@@ -120,14 +122,17 @@ class AuthApi {
         throw Exception('Login failed: HTTP ${res.statusCode} at $uri');
       }
       // Parse JSON and extract responseObject.
-      final Map<String, dynamic> body = jsonDecode(res.body) as Map<String, dynamic>;
+      final Map<String, dynamic> body =
+          jsonDecode(res.body) as Map<String, dynamic>;
       final obj = body['responseObject'] as Map<String, dynamic>?;
       if (obj == null) {
         throw Exception('Login failed: invalid response format at $uri');
       }
       return LoginResponse.fromJson(obj);
     } on TimeoutException {
-      throw Exception('Login failed: timeout connecting to $uri. Check device connectivity/firewall.');
+      throw Exception(
+        'Login failed: timeout connecting to $uri. Check device connectivity/firewall.',
+      );
     } catch (e) {
       throw Exception('Login failed: $e');
     }
@@ -156,16 +161,23 @@ class AuthApi {
           )
           .timeout(_connectTimeout);
       if (res.statusCode != 200) {
-        throw Exception('Select company failed: HTTP ${res.statusCode} at $uri');
+        throw Exception(
+          'Select company failed: HTTP ${res.statusCode} at $uri',
+        );
       }
-      final Map<String, dynamic> body = jsonDecode(res.body) as Map<String, dynamic>;
+      final Map<String, dynamic> body =
+          jsonDecode(res.body) as Map<String, dynamic>;
       final obj = body['responseObject'] as Map<String, dynamic>?;
       if (obj == null) {
-        throw Exception('Select company failed: invalid response format at $uri');
+        throw Exception(
+          'Select company failed: invalid response format at $uri',
+        );
       }
       return SelectCompanyResponse.fromJson(obj);
     } on TimeoutException {
-      throw Exception('Select company failed: timeout connecting to $uri. Check device connectivity/firewall.');
+      throw Exception(
+        'Select company failed: timeout connecting to $uri. Check device connectivity/firewall.',
+      );
     } catch (e) {
       throw Exception('Select company failed: $e');
     }

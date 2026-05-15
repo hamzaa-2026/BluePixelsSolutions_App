@@ -1,0 +1,32 @@
+/// Local-only settings template.
+///
+/// Copy this file to `app_settings.dart` and fill values locally.
+/// `app_settings.dart` is gitignored (contains secrets).
+class AppSettings {
+  const AppSettings._();
+
+  static const EmailConfiguration email = EmailConfiguration(
+    from: 'iissoltech@gmail.com',
+    smtpServer: 'smtp.gmail.com',
+    port: 465,
+    username: 'iissoltech@gmail.com',
+    password: 'REPLACE_WITH_GMAIL_APP_PASSWORD',
+  );
+}
+
+class EmailConfiguration {
+  final String from;
+  final String smtpServer;
+  final int port;
+  final String username;
+  final String password;
+
+  const EmailConfiguration({
+    required this.from,
+    required this.smtpServer,
+    required this.port,
+    required this.username,
+    required this.password,
+  });
+}
+

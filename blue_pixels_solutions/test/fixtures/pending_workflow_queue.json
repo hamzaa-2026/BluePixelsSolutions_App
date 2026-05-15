@@ -1,0 +1,33 @@
+{
+  "ResponseObject": {
+    "Items": [
+      {
+        "DocumentType": "SaleInvoice",
+        "DocumentId": 1001,
+        "Title": "INV-100",
+        "Subtitle": "Acme Corp",
+        "WorkflowId": 5,
+        "WorkflowName": "Sales approval",
+        "DocumentName": "Sales Invoice",
+        "CurrentState": {
+          "Id": 20,
+          "Name": "Pending approval",
+          "IsEndState": false
+        },
+        "AvailableActions": [
+          {
+            "ActionId": 1,
+            "ActionName": "Approve",
+            "ActionLabel": "Approve",
+            "TransitionId": 101,
+            "FromStateId": 20,
+            "ToStateId": 30,
+            "ToStateName": "Approved"
+          }
+        ],
+        "AttachmentCount": 2
+      }
+    ],
+    "TotalCount": 42
+  }
+}

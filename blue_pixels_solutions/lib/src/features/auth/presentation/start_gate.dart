@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'login_page.dart';
 import '../../../core/storage/app_storage.dart';
-import '../../dashboard/presentation/dashboard_page.dart';
+import '../../dashboard/presentation/main_menu_page.dart';
 
 class StartGate extends StatefulWidget {
   final String tenantId;
@@ -21,25 +21,78 @@ class _StartGateState extends State<StartGate> {
     final token = await AppStorage.getToken();
     final companyName = await AppStorage.getCompanyName();
     final branchName = await AppStorage.getBranchName();
+    final userType = await AppStorage.getUserType();
+    final groupedMenusJson = await AppStorage.getGroupedMenusJson();
 
     if (!mounted) return;
 
-    // If we have an existing session with company + branch context,
-    // restore directly to dashboard. Otherwise, show login.
-    if (token != null && companyName != null && branchName != null) {
+    final hasToken = token != null && token.trim().isNotEmpty;
+    final hasCompanyBranch =
+        (companyName != null && companyName.trim().isNotEmpty) &&
+            (branchName != null && branchName.trim().isNotEmpty);
+    final hasAdminContext =
+        (userType != null && userType.trim().isNotEmpty) ||
+            (groupedMenusJson != null && groupedMenusJson.trim().isNotEmpty);
+
+    final branchEmpty = branchName == null || branchName.trim().isEmpty;
+    final hasGroupedMenus =
+        groupedMenusJson != null && groupedMenusJson.trim().isNotEmpty;
+
+    // Prefer admin home when server menus exist but branch is not selected.
+    // Avoids treating an admin session as customer when groupedMenusJson is present.
+    if (hasToken && hasGroupedMenus && branchEmpty) {
+      await AppStorage.saveCustomerPortalSession(false);
+      if (!mounted) return;
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(
-          builder: (_) => DashboardPage(
-            companyName: companyName,
-            branchName: branchName,
+          builder: (_) => MainMenuPage(
+            companyName:
+                (userType != null && userType.trim().isNotEmpty)
+                    ? userType.trim()
+                    : 'Admin Portal',
+            branchName: '',
           ),
         ),
       );
-    } else {
-      Navigator.of(context).pushReplacement(
-        MaterialPageRoute(builder: (_) => LoginPage(tenantId: widget.tenantId)),
-      );
+      return;
     }
+
+    // Customer: token + company + branch names (full portal context).
+    if (hasToken && hasCompanyBranch) {
+      await AppStorage.saveCustomerPortalSession(true);
+      if (!mounted) return;
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(
+          builder: (_) => MainMenuPage(
+            companyName: companyName.trim(),
+            branchName: branchName.trim(),
+          ),
+        ),
+      );
+      return;
+    }
+
+    // Admin-style: token + menus or userType, without requiring company/branch.
+    if (hasToken && hasAdminContext) {
+      await AppStorage.saveCustomerPortalSession(false);
+      if (!mounted) return;
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(
+          builder: (_) => MainMenuPage(
+            companyName:
+                (userType != null && userType.trim().isNotEmpty)
+                    ? userType.trim()
+                    : 'Admin Portal',
+            branchName: '',
+          ),
+        ),
+      );
+      return;
+    }
+
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(builder: (_) => LoginPage(tenantId: widget.tenantId)),
+    );
   }
 
   @override

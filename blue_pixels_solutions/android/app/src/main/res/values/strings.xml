@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Estatesuite</string>
+
+    <string name="edit_profile_title">Edit Profile</string>
+
+    <string name="profile_photo_content_description">Profile photo</string>
+    <string name="edit_photo_content_description">Edit profile photo</string>
+
+    <string name="hint_username">Username</string>
+    <string name="hint_email">Email</string>
+    <string name="hint_phone">Phone Number</string>
+    <string name="hint_old_password">Old Password</string>
+    <string name="hint_new_password">New Password</string>
+    <string name="hint_confirm_password">Confirm Password</string>
+
+    <string name="change_password">Change Password</string>
+    <string name="save_changes">Save Changes</string>
+
+    <string name="dialog_update_photo_title">Update Profile Photo</string>
+    <string name="dialog_take_photo">Take Photo</string>
+    <string name="dialog_choose_gallery">Choose from Gallery</string>
+
+    <string name="error_permission_denied">Permission denied</string>
+    <string name="error_camera_unavailable">Unable to open camera</string>
+    <string name="error_camera_generic">Camera error: %1$s</string>
+    <string name="error_image_save_generic">Image error: %1$s</string>
+    <string name="error_profile_fetch_failed">Unable to load profile</string>
+
+    <string name="error_phone_required">Phone number is required</string>
+    <string name="error_phone_min_digits">Phone number must be at least 10 digits</string>
+    <string name="error_old_password_required">Old password is required</string>
+    <string name="error_new_password_min">New password must be at least 6 characters</string>
+    <string name="error_confirm_password_match">Confirm password must match new password</string>
+
+    <string name="toast_profile_updated">Profile Updated Successfully</string>
+    <string name="toast_profile_update_failed">Failed to update profile</string>
+</resources>
+

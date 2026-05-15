@@ -1,17 +1,53 @@
+// Dashboard screen.
+//
+// Notes:
+// - Drawer menus are loaded dynamically from Finance module series.
+// - Finance summary uses AccAccountDashboard with optional calendar month range.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
-import 'package:fl_chart/fl_chart.dart';
 import '../../auth/presentation/login_page.dart';
+import '../../properties/presentation/properties_screen.dart';
+import '../../notifications/presentation/notification_bell.dart';
+import '../data/finance_dashboard_api.dart';
 import '../../../core/config/app_config.dart';
+import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_spacing.dart';
 import '../../../core/storage/app_storage.dart';
+import '../../../ui/widgets/app_bottom_nav.dart';
+import '../../../ui/widgets/app_card.dart';
+import 'dashboard_drawer.dart';
+import 'dashboard_menu_leaf.dart';
+import 'menu_page.dart';
+import '../../approvals/presentation/approvals_page.dart';
+import 'package:flutter/services.dart';
+import 'dart:io';
+import 'package:cached_network_image/cached_network_image.dart';
+import '../../user/data/user_api.dart';
+import '../../user/domain/user_models.dart';
+import 'dart:convert';
+import 'package:http/http.dart' as http;
+import 'package:intl/intl.dart';
+
+/// PascalCase DevExtreme load body for ASP.NET `DataSourceLoadOptions` binding.
+/// Avoids Swagger defaults (`Take: 0`, `IsCountQuery: true`) that return empty `ResponseObject`.
+Map<String, dynamic> _devExtremeSetModuleSeriesLoadBody() => <String, dynamic>{
+      'Skip': 0,
+      'Take': 500,
+      'IsCountQuery': false,
+      'IsSummaryQuery': false,
+    };
 
 class DashboardPage extends StatefulWidget {
   final String companyName;
   final String branchName;
+  final int initialBottomNavIndex;
 
   const DashboardPage({
     super.key,
     required this.companyName,
     required this.branchName,
+    this.initialBottomNavIndex = 0,
   });
 
   @override
@@ -19,26 +55,195 @@ class DashboardPage extends StatefulWidget {
 }
 
 class _DashboardPageState extends State<DashboardPage> {
+  static const MethodChannel _profileChannel = MethodChannel(
+    'estatesuite/profile',
+  );
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
-  int _bottomNavIndex = 0;
+  late int _bottomNavIndex;
   final Set<String> _expandedMenuIds = {'configurations'};
+  bool _didShowWelcomePopup = false;
   String? _userName;
   String? _userEmail;
+  String? _userPhone;
+  String? _userProfileImagePath;
+  String? _userProfileImageUrl;
+  bool _menuLoading = false;
+  bool _menuLoaded = false;
+  List<MenuLeaf> _menuLeaves = const [];
+  bool _dashboardLoading = false;
+  String? _dashboardError;
+  Map<String, dynamic> _dashboardData = const {};
+  /// Calendar month for `AccAccountDashboard` DateFrom/DateTo (device-local calendar).
+  DateTime _dashboardMonth = DateTime(DateTime.now().year, DateTime.now().month);
 
   @override
   void initState() {
     super.initState();
+    _bottomNavIndex = widget.initialBottomNavIndex;
+    _resumeObserver = _ResumeReloadObserver(_loadUser);
+    WidgetsBinding.instance.addObserver(_resumeObserver);
     _loadUser();
+    _loadFinanceDashboard();
+    _ensureMenuLeaves();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _showWelcomeSideMessage();
+    });
+  }
+
+  late final _ResumeReloadObserver _resumeObserver;
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(_resumeObserver);
+    super.dispose();
   }
 
   Future<void> _loadUser() async {
+    // Native EditProfileActivity can update SharedPreferences while Flutter is paused.
+    // `shared_preferences` caches values, so reload before reading.
+    await AppStorage.reload();
+    final token = await AppStorage.getToken();
+    final userId = await AppStorage.getUserId();
+
+    // Fast fallback values.
     final name = await AppStorage.getUserName();
     final email = await AppStorage.getUserEmail();
+    final phone = await AppStorage.getUserPhone();
+    final imagePath = await AppStorage.getUserProfileImagePath();
+    final imageUrl = await AppStorage.getUserProfileImageUrl();
+
+    UserProfile? apiUser;
+    if (token != null && token.isNotEmpty && userId != null && userId > 0) {
+      try {
+        apiUser = await const UserApi().getById(id: userId, token: token);
+        if (apiUser.username.isNotEmpty) {
+          await AppStorage.saveUserName(apiUser.username);
+        }
+        if (apiUser.email.isNotEmpty) {
+          await AppStorage.saveUserEmail(apiUser.email);
+        }
+        // Phone can be edited locally in native Edit Profile; don't overwrite local edits
+        // unless we have no local value yet.
+        if ((phone ?? '').trim().isEmpty && apiUser.phoneNumber.isNotEmpty) {
+          await AppStorage.saveUserPhone(apiUser.phoneNumber);
+        }
+        if (apiUser.profilePicture.isNotEmpty) {
+          await AppStorage.saveUserProfileImageUrl(apiUser.profilePicture);
+        }
+      } catch (_) {
+        // Keep fallback values when API fails.
+      }
+    }
+
+    final newName = apiUser?.username.isNotEmpty == true
+        ? apiUser!.username
+        : name;
+    final newEmail = apiUser?.email.isNotEmpty == true ? apiUser!.email : email;
+    // Prefer locally stored phone (native edit) when present; otherwise API; else null.
+    // Do not fall back to `phone` again when empty — that would always stay null/empty
+    // and skip the API value.
+    final String? newPhone;
+    if (phone != null && phone.trim().isNotEmpty) {
+      newPhone = phone.trim();
+    } else if (apiUser != null && apiUser.phoneNumber.trim().isNotEmpty) {
+      newPhone = apiUser.phoneNumber.trim();
+    } else {
+      newPhone = null;
+    }
+    final newImageUrl = apiUser?.profilePicture.isNotEmpty == true
+        ? apiUser!.profilePicture
+        : imageUrl;
     if (!mounted) return;
     setState(() {
-      _userName = name;
-      _userEmail = email;
+      _userName = newName;
+      _userEmail = newEmail;
+      _userPhone = newPhone;
+      _userProfileImagePath = imagePath;
+      _userProfileImageUrl = newImageUrl;
     });
+  }
+
+  String _monthYearDashboardLabel() =>
+      DateFormat('MMM yyyy').format(_dashboardMonth);
+
+  (DateTime, DateTime) _dashboardDateRangeForMonth(DateTime m) {
+    final y = m.year;
+    final mo = m.month;
+    final from = DateTime(y, mo, 1);
+    final to = DateTime(y, mo + 1, 0, 23, 59, 59, 999);
+    return (from, to);
+  }
+
+  Future<void> _pickDashboardMonth() async {
+    final now = DateTime.now();
+    final initial = DateTime(_dashboardMonth.year, _dashboardMonth.month, 15);
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(now.year + 5, 12, 31),
+    );
+    if (picked == null || !mounted) return;
+    setState(
+      () => _dashboardMonth = DateTime(picked.year, picked.month),
+    );
+    await _loadFinanceDashboard();
+  }
+
+  Future<void> _loadFinanceDashboard() async {
+    if (_dashboardLoading) {
+      return;
+    }
+    setState(() {
+      _dashboardLoading = true;
+      _dashboardError = null;
+    });
+    try {
+      final token = await AppStorage.getToken();
+      final companyId = await AppStorage.getCompanyId();
+      if (token == null ||
+          token.isEmpty ||
+          companyId == null ||
+          companyId <= 0) {
+        if (!mounted) {
+          return;
+        }
+        setState(() => _dashboardData = const {});
+        return;
+      }
+      final range = _dashboardDateRangeForMonth(_dashboardMonth);
+      final dashboard = await const FinanceDashboardApi().fetchDashboard(
+        token: token,
+        companyId: companyId,
+        dateFrom: range.$1,
+        dateTo: range.$2,
+      );
+      final realEstate = await const FinanceDashboardApi().fetchRealEstate(
+        token: token,
+        companyId: companyId,
+        dateFrom: range.$1,
+        dateTo: range.$2,
+      );
+
+      // Keep both payloads so the UI can pull values from either response.
+      final data = <String, dynamic>{
+        ...dashboard,
+        'realEstate': realEstate,
+      };
+      if (!mounted) {
+        return;
+      }
+      setState(() => _dashboardData = data);
+    } catch (e) {
+      if (!mounted) {
+        return;
+      }
+      setState(() => _dashboardError = '$e');
+    } finally {
+      if (mounted) {
+        setState(() => _dashboardLoading = false);
+      }
+    }
   }
 
   Future<void> _logout() async {
@@ -46,6 +251,15 @@ class _DashboardPageState extends State<DashboardPage> {
     await AppStorage.clearCompanyId();
     await AppStorage.clearCompanyName();
     await AppStorage.clearBranch();
+    await AppStorage.clearUserName();
+    await AppStorage.clearUserType();
+    await AppStorage.clearUserEmail();
+    await AppStorage.clearUserPhone();
+    await AppStorage.clearUserProfileImagePath();
+    await AppStorage.clearUserProfileImageUrl();
+    await AppStorage.clearUserId();
+    await AppStorage.clearGroupedMenusJson();
+    await AppStorage.clearCustomerPortalSession();
     if (!mounted) return;
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute(
@@ -55,17 +269,299 @@ class _DashboardPageState extends State<DashboardPage> {
     );
   }
 
+  Future<void> _reloadMenuLeaves() async {
+    if (!mounted) return;
+    setState(() {
+      _menuLoaded = false;
+      _menuLoading = false;
+    });
+    await _ensureMenuLeaves();
+  }
+
+  Future<void> _ensureMenuLeaves() async {
+    if (_menuLoaded || _menuLoading) return;
+
+    setState(() => _menuLoading = true);
+    try {
+      final companyId = await AppStorage.getCompanyId();
+      final token = await AppStorage.getToken();
+      final userName = await AppStorage.getUserName();
+
+      if (companyId == null || token == null || token.isEmpty) {
+        if (!mounted) return;
+        setState(() {
+          _menuLeaves = const [];
+          _menuLoaded = true;
+        });
+        return;
+      }
+
+      // Real module list comes from Finance SetModuleSeries endpoint.
+      final uri = Uri.parse(
+        '${AppConfig.apiBaseUrl}/api/SetModuleSeries/getbycompanyid/$companyId',
+      );
+      final res = await http.post(
+        uri,
+        headers: <String, String>{
+          'Accept': 'application/json',
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+          'X-Tenant-Id': AppConfig.tenantId,
+          if (userName != null && userName.trim().isNotEmpty)
+            'X-User-Name': userName.trim(),
+        },
+        body: jsonEncode(_devExtremeSetModuleSeriesLoadBody()),
+      );
+      if (res.statusCode != 200) {
+        throw Exception('SetModuleSeries HTTP ${res.statusCode}');
+      }
+      final body = jsonDecode(res.body);
+      dynamic obj = body;
+      if (body is Map && body.containsKey('responseObject')) {
+        obj = body['responseObject'];
+      }
+      if (body is Map && body.containsKey('ResponseObject')) {
+        obj = body['ResponseObject'];
+      }
+      final List<MenuLeaf> leaves;
+      if (obj is List) {
+        leaves = obj
+            .whereType<Map>()
+            .map((e) => MenuLeaf.fromJson(Map<String, dynamic>.from(e)))
+            .where(
+              (m) =>
+                  m.id > 0 &&
+                  m.menuName.trim().isNotEmpty &&
+                  m.controllerName.trim().isNotEmpty,
+            )
+            .toList();
+      } else {
+        leaves = const [];
+      }
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _menuLeaves = leaves;
+        _menuLoaded = true;
+      });
+    } catch (_) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _menuLeaves = const [];
+        _menuLoaded = true;
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _menuLoading = false);
+      }
+    }
+  }
+
+  Future<void> _openMenuByLeaf(MenuLeaf leaf) async {
+    // Close the drawer immediately for a responsive feel.
+    if (_scaffoldKey.currentState?.isDrawerOpen == true) {
+      Navigator.of(context).pop();
+    }
+
+    final token = await AppStorage.getToken();
+    final branchId = await AppStorage.getBranchId();
+    final companyId = await AppStorage.getCompanyId();
+    if (token == null || token.isEmpty) {
+      if (!mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Session expired. Please login again.')),
+      );
+      return;
+    }
+    if (companyId == null) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No company selected. Please re-login.')),
+      );
+      return;
+    }
+
+    if (!mounted) return;
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => MenuPage(
+          title: leaf.menuName,
+          controllerName: leaf.controllerName,
+          companyId: companyId,
+          menuId: leaf.id,
+          // SysMenuDto doesn't include per-menu CRUD permissions in this endpoint.
+          canCreate: true,
+          canRead: true,
+          canUpdate: true,
+          canDelete: true,
+          token: token,
+          branchId: branchId,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openApprovals() async {
+    // Close the drawer immediately for a responsive feel.
+    if (_scaffoldKey.currentState?.isDrawerOpen == true) {
+      Navigator.of(context).pop();
+    }
+    if (!mounted) {
+      return;
+    }
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const ApprovalsPage()));
+  }
+
+  Future<void> _openEditProfile() async {
+    try {
+      final ok = await _profileChannel
+          .invokeMethod<bool>('openEditProfile', <String, dynamic>{
+            'username': _userName ?? '',
+            'email': _userEmail ?? '',
+            'phone': _userPhone ?? '',
+            'profileImagePath': _userProfileImagePath ?? '',
+          });
+      if (!mounted) return;
+      if (ok != true) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Unable to open Edit Profile')),
+        );
+        return;
+      }
+      // Native screen opened; refresh profile from storage + API after return.
+      // (Resume observer also reloads; this covers fast returns.)
+      await _loadUser();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Edit Profile failed: $e')));
+    }
+  }
+
+  void _showWelcomeSideMessage() {
+    if (!mounted || _didShowWelcomePopup) return;
+    _didShowWelcomePopup = true;
+    showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      barrierLabel: 'welcome',
+      barrierColor: Colors.transparent,
+      transitionDuration: const Duration(milliseconds: 260),
+      pageBuilder: (context, animation, secondaryAnimation) {
+        return SafeArea(
+          child: Align(
+            alignment: Alignment.topRight,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 10, right: 12, left: 56),
+              child: Material(
+                color: Colors.transparent,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.primaryDark,
+                    borderRadius: BorderRadius.circular(12),
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppColors.primaryDark.withValues(alpha: 0.35),
+                        blurRadius: 12,
+                        offset: const Offset(0, 6),
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Welcome',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        widget.companyName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 14,
+                        ),
+                      ),
+                      Text(
+                        widget.branchName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: AppColors.surfaceWhite,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+      transitionBuilder: (context, animation, secondaryAnimation, child) {
+        final curved = CurvedAnimation(
+          parent: animation,
+          curve: Curves.easeOutCubic,
+        );
+        return SlideTransition(
+          position: Tween<Offset>(
+            begin: const Offset(1.0, 0),
+            end: Offset.zero,
+          ).animate(curved),
+          child: FadeTransition(opacity: curved, child: child),
+        );
+      },
+    );
+    Future<void>.delayed(const Duration(seconds: 2), () {
+      if (!mounted) return;
+      final nav = Navigator.of(context, rootNavigator: true);
+      if (nav.canPop()) nav.pop();
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       key: _scaffoldKey,
       appBar: AppBar(
-        backgroundColor: const Color(0xFF2196F3),
+        backgroundColor: Colors.transparent,
+        foregroundColor: AppColors.cardBackground,
         elevation: 0,
         titleSpacing: 0,
         automaticallyImplyLeading: false,
+        flexibleSpace: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [AppColors.primaryBlue, AppColors.primaryDark],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+          ),
+        ),
         leading: IconButton(
-          icon: const Icon(Icons.menu, color: Colors.white),
+          icon: const Icon(Icons.menu, color: AppColors.cardBackground),
           onPressed: () => _scaffoldKey.currentState?.openDrawer(),
         ),
         title: Row(
@@ -86,8 +582,11 @@ class _DashboardPageState extends State<DashboardPage> {
                       child: Image.asset(
                         'assets/images/estatesuite_logo.png',
                         fit: BoxFit.contain,
-                        errorBuilder: (context, error, stack) =>
-                            const Icon(Icons.apartment, size: 18, color: Colors.teal),
+                        errorBuilder: (context, error, stack) => const Icon(
+                          Icons.apartment,
+                          size: 18,
+                          color: Colors.teal,
+                        ),
                       ),
                     ),
                   ),
@@ -105,13 +604,21 @@ class _DashboardPageState extends State<DashboardPage> {
             ),
           ],
         ),
+        actions: const [NotificationBell(), SizedBox(width: 6)],
       ),
-      drawer: _DashboardDrawer(
+      drawer: DashboardDrawer(
         companyName: widget.companyName,
         branchName: widget.branchName,
         userName: _userName,
         userEmail: _userEmail,
+        userProfileImagePath: _userProfileImagePath,
+        userProfileImageUrl: _userProfileImageUrl,
+        onLogout: _logout,
+        onOpenApprovals: _openApprovals,
         expandedIds: _expandedMenuIds,
+        menuLeaves: _menuLeaves,
+        menuLoading: _menuLoading,
+        onOpenLeaf: _openMenuByLeaf,
         onToggleExpand: (id) {
           setState(() {
             if (_expandedMenuIds.contains(id)) {
@@ -121,465 +628,317 @@ class _DashboardPageState extends State<DashboardPage> {
             }
           });
         },
+        onReloadMenus: _reloadMenuLeaves,
+        profileAvatarBuilder:
+            ({required imageUrl, required imagePath, required size}) {
+              return _ProfileAvatar(
+                imageUrl: imageUrl,
+                imagePath: imagePath,
+                size: size,
+              );
+            },
       ),
-      backgroundColor: const Color(0xFFF3F4FB),
+      backgroundColor: AppColors.surfaceWhite,
       body: _buildBody(),
       bottomNavigationBar: _buildBottomNav(),
     );
   }
 
   Widget _buildBody() {
-    if (_bottomNavIndex == 1) {
-      return const Center(child: Text('Reports', style: TextStyle(fontSize: 18)));
-    }
     if (_bottomNavIndex == 2) {
-      return const Center(child: Text('Activity', style: TextStyle(fontSize: 18)));
+      return const Center(
+        child: Text('Activity', style: TextStyle(fontSize: 18)),
+      );
     }
     if (_bottomNavIndex == 3) {
       return _ProfileView(
         userName: _userName,
         userEmail: _userEmail,
+        userPhone: _userPhone,
+        userProfileImagePath: _userProfileImagePath,
+        userProfileImageUrl: _userProfileImageUrl,
         onLogout: _logout,
+        onEditProfile: _openEditProfile,
       );
     }
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 104),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _buildWelcomeHeader(),
-          const SizedBox(height: 20),
-          _buildSummaryGrid(),
-          const SizedBox(height: 24),
-          const _SectionHeader(title: 'Rent collection overview'),
-          const SizedBox(height: 12),
-          const _DonutChartCard(),
-          const SizedBox(height: 24),
-          const _SectionHeader(title: 'Monthly rent trend'),
-          const SizedBox(height: 12),
-          const _LineChartCard(),
-          const SizedBox(height: 24),
-          const _SectionHeader(title: 'Occupancy by building'),
-          const SizedBox(height: 12),
-          const _BarChartCard(),
-          const SizedBox(height: 24),
-          const _SectionHeader(title: 'Recent activity'),
-          const SizedBox(height: 8),
-          const _ActivityList(),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildWelcomeHeader() {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.06),
-            blurRadius: 14,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Welcome, ${widget.companyName}',
-            style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  color: const Color(0xFF111827),
+          if (_dashboardLoading || _dashboardError != null) ...[
+            const SizedBox(height: kSpaceSM),
+            _AnimatedReveal(delayMs: 40, child: _buildDashboardStatus()),
+          ],
+          const SizedBox(height: kSpaceMD),
+          _AnimatedReveal(
+            delayMs: 70,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                const Expanded(
+                  child: _SectionHeader(title: 'Finance dashboard'),
                 ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            widget.branchName,
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: const Color(0xFF6B7280),
+                TextButton.icon(
+                  onPressed: _pickDashboardMonth,
+                  style: TextButton.styleFrom(
+                    foregroundColor: AppColors.primaryDark,
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                  ),
+                  icon: const Icon(
+                    Icons.calendar_month,
+                    size: 22,
+                    color: AppColors.primaryBlue,
+                  ),
+                  label: Text(
+                    _monthYearDashboardLabel(),
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                    ),
+                  ),
                 ),
+              ],
+            ),
           ),
+          const SizedBox(height: kSpaceSM),
+          _AnimatedReveal(delayMs: 100, child: _buildSummaryGrid()),
+          if (!_dashboardLoading &&
+              _dashboardError == null &&
+              _dashboardData.isEmpty) ...[
+            const SizedBox(height: kSpaceLG),
+            const _AnimatedReveal(delayMs: 130, child: _LiveDataEmptyCard()),
+          ],
         ],
       ),
     );
   }
 
   Widget _buildSummaryGrid() {
+    final cash = _dashboardText(const [
+      'CashBalance',
+      'BankBalance',
+      'TotalCash',
+      'CashAndBank',
+      'Balance',
+      // RealEstate dashboard KPI
+      'NetCashMtd',
+      'NetCashRange',
+    ], fallback: '-');
+    final receivable = _dashboardText(const [
+      'Receivable',
+      'Receivables',
+      'TotalReceivable',
+      'OutstandingReceivable',
+      'CustomerBalance',
+      // AccAccountDashboard/dashboard -> Statistics
+      'OutstandingReceivables',
+    ], fallback: '-');
+    final payable = _dashboardText(const [
+      'Payable',
+      'Payables',
+      'TotalPayable',
+      'OutstandingPayable',
+      'VendorBalance',
+      // AccAccountDashboard/dashboard -> Statistics
+      'OutstandingPayables',
+    ], fallback: '-');
+    final pending = _dashboardText(const [
+      'PendingApprovals',
+      'Approvals',
+      'PendingDocuments',
+      'PendingCount',
+      // AccAccountDashboard/dashboard -> Statistics
+      'UnreconciledMoveLines',
+      'UnreconciledBankItems',
+    ], fallback: '-');
     return Column(
       children: [
         Row(
-          children: const [
+          children: [
             Expanded(
               child: _SummaryCard(
-                title: 'Units',
-                value: '245',
-                subtitle: 'Total units',
-                color: Color(0xFF6366F1),
+                title: 'Cash / Bank',
+                value: cash,
+                subtitle: 'Net cash (MTD)',
+                accentColor: AppColors.primaryBlue,
+                icon: Icons.account_balance_wallet_rounded,
               ),
             ),
-            SizedBox(width: 12),
+            const SizedBox(width: 12),
             Expanded(
               child: _SummaryCard(
-                title: 'Occupancy',
-                value: '89%',
-                subtitle: 'Currently occupied',
-                color: Color(0xFF22C55E),
+                title: 'Receivable',
+                value: receivable,
+                subtitle: 'Outstanding',
+                accentColor: AppColors.primaryDark,
+                icon: Icons.call_received_rounded,
               ),
             ),
           ],
         ),
         const SizedBox(height: 12),
         Row(
-          children: const [
+          children: [
             Expanded(
               child: _SummaryCard(
-                title: 'Rent Due',
-                value: '\$45k',
-                subtitle: 'This month',
-                color: Color(0xFFF97316),
+                title: 'Payable',
+                value: payable,
+                subtitle: 'Outstanding',
+                accentColor: AppColors.accent,
+                icon: Icons.call_made_rounded,
               ),
             ),
-            SizedBox(width: 12),
+            const SizedBox(width: 12),
             Expanded(
               child: _SummaryCard(
-                title: 'Tickets',
-                value: '12',
-                subtitle: 'Open requests',
-                color: Color(0xFFEC4899),
+                title: 'Approvals',
+                value: pending,
+                subtitle: 'Pending workflow',
+                accentColor: AppColors.primaryDark,
+                icon: Icons.fact_check_rounded,
               ),
             ),
           ],
         ),
       ],
     );
+  }
+
+  Widget _buildDashboardStatus() {
+    return AppCard(
+      padding: const EdgeInsets.all(12),
+      child: Row(
+        children: [
+          if (_dashboardLoading)
+            const SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: AppColors.primaryBlue,
+              ),
+            )
+          else
+            const Icon(
+              Icons.info_outline_rounded,
+              color: AppColors.warningAmber,
+            ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              _dashboardLoading
+                  ? 'Loading finance dashboard data...'
+                  : _dashboardError!,
+              style: const TextStyle(
+                color: AppColors.primaryDark,
+                fontSize: 12.5,
+              ),
+            ),
+          ),
+          if (!_dashboardLoading)
+            IconButton(
+              onPressed: _loadFinanceDashboard,
+              icon: const Icon(Icons.refresh_rounded),
+              tooltip: 'Reload',
+            ),
+        ],
+      ),
+    );
+  }
+
+  String _dashboardText(List<String> keys, {required String fallback}) {
+    for (final key in keys) {
+      final value = _findDashboardValue(_dashboardData, key.toLowerCase());
+      if (value != null && '$value'.trim().isNotEmpty && '$value' != 'null') {
+        return _formatDashboardValue(value);
+      }
+    }
+    return fallback;
+  }
+
+  dynamic _findDashboardValue(dynamic node, String key) {
+    if (node is Map) {
+      for (final entry in node.entries) {
+        if ('${entry.key}'.toLowerCase() == key) {
+          return entry.value;
+        }
+      }
+      for (final entry in node.entries) {
+        final found = _findDashboardValue(entry.value, key);
+        if (found != null) {
+          return found;
+        }
+      }
+    } else if (node is List) {
+      for (final item in node) {
+        final found = _findDashboardValue(item, key);
+        if (found != null) {
+          return found;
+        }
+      }
+    }
+    return null;
+  }
+
+  String _formatDashboardValue(dynamic value) {
+    if (value is num) {
+      if (value.abs() >= 1000000) {
+        return '${(value / 1000000).toStringAsFixed(1)}M';
+      }
+      if (value.abs() >= 1000) {
+        return '${(value / 1000).toStringAsFixed(1)}k';
+      }
+      if (value == value.roundToDouble()) {
+        return value.toInt().toString();
+      }
+      return value.toStringAsFixed(2);
+    }
+    return '$value';
   }
 
   Widget _buildBottomNav() {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.08),
-            blurRadius: 20,
-            offset: const Offset(0, -4),
-          ),
-        ],
-      ),
-      child: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
-            children: [
-              _NavItem(
-                icon: Icons.dashboard_rounded,
-                label: 'Dashboard',
-                selected: _bottomNavIndex == 0,
-                onTap: () => setState(() => _bottomNavIndex = 0),
-              ),
-              _NavItem(
-                icon: Icons.bar_chart_rounded,
-                label: 'Reports',
-                selected: _bottomNavIndex == 1,
-                onTap: () => setState(() => _bottomNavIndex = 1),
-              ),
-              _NavItem(
-                icon: Icons.history_rounded,
-                label: 'Activity',
-                selected: _bottomNavIndex == 2,
-                onTap: () => setState(() => _bottomNavIndex = 2),
-              ),
-              _NavItem(
-                icon: Icons.person_rounded,
-                label: 'Profile',
-                selected: _bottomNavIndex == 3,
-                onTap: () => setState(() => _bottomNavIndex = 3),
-              ),
-            ],
-          ),
+    return AppBottomNav(
+      margin: const EdgeInsets.fromLTRB(10, 10, 10, 10),
+      items: [
+        AppBottomNavItemData(
+          icon: Icons.dashboard_rounded,
+          label: 'Dashboard',
+          selected: _bottomNavIndex == 0,
+          onTap: () => setState(() => _bottomNavIndex = 0),
         ),
-      ),
-    );
-  }
-}
-
-class _NavItem extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  const _NavItem({
-    required this.icon,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              icon,
-              size: 24,
-              color: selected ? const Color(0xFF2196F3) : const Color(0xFF9CA3AF),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                color: selected ? const Color(0xFF2196F3) : const Color(0xFF9CA3AF),
+        AppBottomNavItemData(
+          icon: Icons.home_work_rounded,
+          label: 'My Property',
+          selected: _bottomNavIndex == 1,
+          onTap: () async {
+            setState(() => _bottomNavIndex = 1);
+            await Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => PropertiesScreen(
+                  companyName: widget.companyName,
+                  branchName: widget.branchName,
+                ),
               ),
-            ),
-          ],
+            );
+            if (!mounted) return;
+            setState(() => _bottomNavIndex = 0);
+          },
         ),
-      ),
-    );
-  }
-}
-
-class _DashboardDrawer extends StatelessWidget {
-  final String companyName;
-  final String branchName;
-  final String? userName;
-  final String? userEmail;
-  final Set<String> expandedIds;
-  final ValueChanged<String> onToggleExpand;
-
-  const _DashboardDrawer({
-    required this.companyName,
-    required this.branchName,
-    required this.userName,
-    required this.userEmail,
-    required this.expandedIds,
-    required this.onToggleExpand,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Drawer(
-      child: Column(
-        children: [
-          _DrawerProfileHeader(
-            companyName: companyName,
-            branchName: branchName,
-            userName: userName,
-            userEmail: userEmail,
-          ),
-          const Divider(height: 1),
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              children: [
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(20, 12, 20, 6),
-                  child: Text(
-                    '— Main',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: Color(0xFF6B7280),
-                    ),
-                  ),
-                ),
-                _DrawerTile(icon: Icons.grid_view_rounded, label: 'Setups', onTap: () => Navigator.pop(context)),
-                _DrawerTile(icon: Icons.grid_view_rounded, label: 'CRM', onTap: () => Navigator.pop(context)),
-                _DrawerTile(icon: Icons.grid_view_rounded, label: 'Customer-Admin', onTap: () => Navigator.pop(context)),
-                _DrawerTile(icon: Icons.grid_view_rounded, label: 'Sale', onTap: () => Navigator.pop(context)),
-                _DrawerExpandable(
-                  id: 'configurations',
-                  icon: Icons.grid_view_rounded,
-                  label: 'Configurations',
-                  expanded: expandedIds.contains('configurations'),
-                  onToggle: () => onToggleExpand('configurations'),
-                  children: const [
-                    _DrawerSubItem(label: 'Branch', hasArrow: true),
-                    _DrawerSubItem(label: 'Branch Users', hasArrow: false),
-                    _DrawerSubItem(label: 'Voucher Type', hasArrow: false),
-                    _DrawerSubItem(label: 'Voucher Series', hasArrow: false),
-                    _DrawerSubItem(label: 'Currency', hasArrow: false),
-                    _DrawerSubItem(label: 'Currency Exchange Rate', hasArrow: false),
-                    _DrawerSubItem(label: 'Cost Center Dimension', hasArrow: false),
-                  ],
-                ),
-                _DrawerTile(icon: Icons.grid_view_rounded, label: 'Workflow Engine', onTap: () => Navigator.pop(context)),
-                _DrawerTile(icon: Icons.grid_view_rounded, label: 'Customers', onTap: () => Navigator.pop(context)),
-                _DrawerTile(icon: Icons.grid_view_rounded, label: 'Vendors', onTap: () => Navigator.pop(context)),
-                _DrawerTile(icon: Icons.grid_view_rounded, label: 'Form Fields', onTap: () => Navigator.pop(context)),
-                _DrawerTile(icon: Icons.grid_view_rounded, label: 'Finance', onTap: () => Navigator.pop(context)),
-                _DrawerTile(icon: Icons.grid_view_rounded, label: 'Communication', onTap: () => Navigator.pop(context)),
-                _DrawerTile(icon: Icons.grid_view_rounded, label: 'Lease', onTap: () => Navigator.pop(context)),
-                _DrawerTile(icon: Icons.grid_view_rounded, label: 'HRMS', onTap: () => Navigator.pop(context)),
-                const SizedBox(height: 24),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _DrawerProfileHeader extends StatelessWidget {
-  final String companyName;
-  final String branchName;
-  final String? userName;
-  final String? userEmail;
-
-  const _DrawerProfileHeader({
-    required this.companyName,
-    required this.branchName,
-    required this.userName,
-    required this.userEmail,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(20, 48, 20, 20),
-      color: Colors.white,
-      child: Column(
-        children: [
-          CircleAvatar(
-            radius: 36,
-            backgroundColor: const Color(0xFFE5E7EB),
-            child: Icon(Icons.person, size: 40, color: Colors.grey[600]),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            (userName == null || userName!.trim().isEmpty) ? 'User' : userName!.trim(),
-            style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w600,
-                  color: const Color(0xFF111827),
-                ),
-          ),
-          if (userEmail != null && userEmail!.trim().isNotEmpty) ...[
-            const SizedBox(height: 2),
-            Text(
-              userEmail!.trim(),
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: const Color(0xFF6B7280),
-                  ),
-            ),
-          ],
-          const SizedBox(height: 12),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              IconButton(onPressed: () {}, icon: const Icon(Icons.description_outlined, size: 22, color: Color(0xFF6B7280))),
-              IconButton(onPressed: () {}, icon: const Icon(Icons.mail_outline, size: 22, color: Color(0xFF6B7280))),
-              IconButton(onPressed: () {}, icon: const Icon(Icons.person_outline, size: 22, color: Color(0xFF6B7280))),
-              IconButton(onPressed: () {}, icon: const Icon(Icons.chat_bubble_outline, size: 22, color: Color(0xFF6B7280))),
-              IconButton(onPressed: () {}, icon: const Icon(Icons.power_settings_new, size: 22, color: Color(0xFF6B7280))),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _DrawerTile extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-
-  const _DrawerTile({required this.icon, required this.label, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return ListTile(
-      leading: Icon(icon, size: 20, color: const Color(0xFF6B7280)),
-      title: Text(label, style: const TextStyle(fontSize: 14, color: Color(0xFF374151))),
-      trailing: const Icon(Icons.chevron_right, size: 20, color: Color(0xFF9CA3AF)),
-      onTap: onTap,
-    );
-  }
-}
-
-class _DrawerExpandable extends StatelessWidget {
-  final String id;
-  final IconData icon;
-  final String label;
-  final bool expanded;
-  final VoidCallback onToggle;
-  final List<Widget> children;
-
-  const _DrawerExpandable({
-    required this.id,
-    required this.icon,
-    required this.label,
-    required this.expanded,
-    required this.onToggle,
-    required this.children,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        ListTile(
-          leading: Icon(icon, size: 20, color: expanded ? const Color(0xFF2196F3) : const Color(0xFF6B7280)),
-          title: Text(
-            label,
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w500,
-              color: expanded ? const Color(0xFF2196F3) : const Color(0xFF374151),
-            ),
-          ),
-          trailing: Icon(
-            expanded ? Icons.keyboard_arrow_down : Icons.chevron_right,
-            size: 22,
-            color: expanded ? const Color(0xFF2196F3) : const Color(0xFF9CA3AF),
-          ),
-          tileColor: expanded ? const Color(0xFFEFF6FF) : null,
-          onTap: onToggle,
+        AppBottomNavItemData(
+          icon: Icons.history_rounded,
+          label: 'Activity',
+          selected: _bottomNavIndex == 2,
+          onTap: () => setState(() => _bottomNavIndex = 2),
         ),
-        if (expanded) ...children,
+        AppBottomNavItemData(
+          icon: Icons.person_rounded,
+          label: 'Profile',
+          selected: _bottomNavIndex == 3,
+          onTap: () => setState(() => _bottomNavIndex = 3),
+        ),
       ],
-    );
-  }
-}
-
-class _DrawerSubItem extends StatelessWidget {
-  final String label;
-  final bool hasArrow;
-
-  const _DrawerSubItem({required this.label, this.hasArrow = false});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(left: 52, right: 16, top: 2, bottom: 2),
-      child: ListTile(
-        contentPadding: EdgeInsets.zero,
-        leading: const Text('–', style: TextStyle(color: Color(0xFF9CA3AF), fontSize: 14)),
-        title: Text(
-          label,
-          style: TextStyle(
-            fontSize: 13,
-            color: hasArrow ? const Color(0xFF2196F3) : const Color(0xFF374151),
-          ),
-        ),
-        trailing: hasArrow ? const Icon(Icons.chevron_right, size: 18, color: Color(0xFF2196F3)) : null,
-        onTap: () => Navigator.pop(context),
-      ),
     );
   }
 }
@@ -588,19 +947,21 @@ class _SummaryCard extends StatelessWidget {
   final String title;
   final String value;
   final String subtitle;
-  final Color color;
+  final Color accentColor;
+  final IconData icon;
 
   const _SummaryCard({
     required this.title,
     required this.value,
     required this.subtitle,
-    required this.color,
+    required this.accentColor,
+    required this.icon,
   });
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
@@ -615,19 +976,37 @@ class _SummaryCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            title,
-            style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                  color: const Color(0xFF6B7280),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  title,
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                    fontSize: 12,
+                    color: AppColors.mutedText,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
+              ),
+              Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  color: accentColor.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(icon, size: 16, color: accentColor),
+              ),
+            ],
           ),
           const SizedBox(height: 6),
           Text(
             value,
             style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  color: const Color(0xFF111827),
-                ),
+              fontSize: 25,
+              fontWeight: FontWeight.w700,
+              color: AppColors.primaryDark,
+            ),
           ),
           const SizedBox(height: 4),
           Row(
@@ -635,14 +1014,18 @@ class _SummaryCard extends StatelessWidget {
               Container(
                 width: 8,
                 height: 8,
-                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+                decoration: BoxDecoration(
+                  color: accentColor,
+                  shape: BoxShape.circle,
+                ),
               ),
               const SizedBox(width: 6),
               Text(
                 subtitle,
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: const Color(0xFF9CA3AF),
-                    ),
+                  fontSize: 12,
+                  color: AppColors.mutedText,
+                ),
               ),
             ],
           ),
@@ -659,333 +1042,87 @@ class _SectionHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Text(
-      title,
-      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.w600,
-            color: const Color(0xFF111827),
-          ),
-    );
-  }
-}
-
-class _DonutChartCard extends StatelessWidget {
-  const _DonutChartCard();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.06),
-            blurRadius: 14,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      child: Column(
-        children: [
-          SizedBox(
-            height: 180,
-            child: PieChart(
-              PieChartData(
-                centerSpaceRadius: 52,
-                sectionsSpace: 4,
-                sections: [
-                  PieChartSectionData(
-                    value: 65,
-                    color: const Color(0xFF22C55E),
-                    title: 'Paid',
-                    titleStyle: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  PieChartSectionData(
-                    value: 20,
-                    color: const Color(0xFFF97316),
-                    title: 'Due',
-                    titleStyle: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  PieChartSectionData(
-                    value: 15,
-                    color: const Color(0xFFEF4444),
-                    title: 'Overdue',
-                    titleStyle: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-            children: const [
-              _LegendDot(color: Color(0xFF22C55E), label: 'Paid'),
-              _LegendDot(color: Color(0xFFF97316), label: 'Due'),
-              _LegendDot(color: Color(0xFFEF4444), label: 'Overdue'),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _LineChartCard extends StatelessWidget {
-  const _LineChartCard();
-
-  @override
-  Widget build(BuildContext context) {
-    final spots = [
-      const FlSpot(0, 3.2),
-      const FlSpot(1, 3.8),
-      const FlSpot(2, 4.1),
-      const FlSpot(3, 3.5),
-      const FlSpot(4, 4.6),
-      const FlSpot(5, 5.2),
-      const FlSpot(6, 4.9),
-    ];
-    final lineChartData = LineChartData(
-      minX: 0,
-      maxX: 6,
-      minY: 0,
-      maxY: 6,
-      gridData: FlGridData(show: true, drawVerticalLine: false, getDrawingHorizontalLine: (v) => FlLine(color: Colors.grey.shade200, strokeWidth: 1)),
-      titlesData: FlTitlesData(
-        show: true,
-        leftTitles: AxisTitles(
-          sideTitles: SideTitles(
-            showTitles: true,
-            reservedSize: 32,
-            getTitlesWidget: (double value, TitleMeta meta) => Text('${value.toInt()}k', style: const TextStyle(fontSize: 10, color: Color(0xFF9CA3AF))),
-          ),
-        ),
-        bottomTitles: AxisTitles(
-          sideTitles: SideTitles(
-            showTitles: true,
-            reservedSize: 28,
-            getTitlesWidget: (double value, TitleMeta meta) {
-              const labels = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul'];
-              final i = value.toInt();
-              if (i >= 0 && i < labels.length) return Text(labels[i], style: const TextStyle(fontSize: 10, color: Color(0xFF9CA3AF)));
-              return const SizedBox();
-            },
-          ),
-        ),
-        topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-        rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-      ),
-      borderData: FlBorderData(show: false),
-      lineBarsData: [
-        LineChartBarData(
-          spots: spots,
-          isCurved: true,
-          color: const Color(0xFF2196F3),
-          barWidth: 2.5,
-          isStrokeCapRound: true,
-          dotData: const FlDotData(show: true),
-          belowBarData: BarAreaData(show: true, color: const Color(0xFF2196F3).withValues(alpha: 0.15)),
-        ),
-      ],
-    );
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.06),
-            blurRadius: 14,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      child: SizedBox(
-        height: 180,
-        child: LineChart(lineChartData),
-      ),
-    );
-  }
-}
-
-class _BarChartCard extends StatelessWidget {
-  const _BarChartCard();
-
-  @override
-  Widget build(BuildContext context) {
-    final barGroups = [
-      BarChartGroupData(x: 0, barRods: [BarChartRodData(toY: 75, color: const Color(0xFF6366F1), width: 20, borderRadius: const BorderRadius.vertical(top: Radius.circular(4)))], showingTooltipIndicators: [0]),
-      BarChartGroupData(x: 1, barRods: [BarChartRodData(toY: 88, color: const Color(0xFF22C55E), width: 20, borderRadius: const BorderRadius.vertical(top: Radius.circular(4)))], showingTooltipIndicators: [0]),
-      BarChartGroupData(x: 2, barRods: [BarChartRodData(toY: 62, color: const Color(0xFFF97316), width: 20, borderRadius: const BorderRadius.vertical(top: Radius.circular(4)))], showingTooltipIndicators: [0]),
-      BarChartGroupData(x: 3, barRods: [BarChartRodData(toY: 91, color: const Color(0xFF2196F3), width: 20, borderRadius: const BorderRadius.vertical(top: Radius.circular(4)))], showingTooltipIndicators: [0]),
-    ];
-    final barChartData = BarChartData(
-      alignment: BarChartAlignment.spaceAround,
-      maxY: 100,
-      minY: 0,
-      barTouchData: BarTouchData(enabled: false),
-      gridData: FlGridData(show: true, drawVerticalLine: false, getDrawingHorizontalLine: (v) => FlLine(color: Colors.grey.shade200, strokeWidth: 1)),
-      titlesData: FlTitlesData(
-        show: true,
-        leftTitles: AxisTitles(
-          sideTitles: SideTitles(
-            showTitles: true,
-            reservedSize: 28,
-            getTitlesWidget: (double value, TitleMeta meta) => Text('${value.toInt()}%', style: const TextStyle(fontSize: 10, color: Color(0xFF9CA3AF))),
-          ),
-        ),
-        bottomTitles: AxisTitles(
-          sideTitles: SideTitles(
-            showTitles: true,
-            reservedSize: 28,
-            getTitlesWidget: (double value, TitleMeta meta) {
-              const labels = ['A', 'B', 'C', 'D'];
-              final i = value.toInt();
-              if (i >= 0 && i < labels.length) return Text(labels[i], style: const TextStyle(fontSize: 10, color: Color(0xFF9CA3AF)));
-              return const SizedBox();
-            },
-          ),
-        ),
-        topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-        rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-      ),
-      borderData: FlBorderData(show: false),
-      barGroups: barGroups,
-    );
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.06),
-            blurRadius: 14,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      child: SizedBox(
-        height: 200,
-        child: BarChart(barChartData),
-      ),
-    );
-  }
-}
-
-class _LegendDot extends StatelessWidget {
-  final Color color;
-  final String label;
-
-  const _LegendDot({required this.color, required this.label});
-
-  @override
-  Widget build(BuildContext context) {
     return Row(
-      mainAxisSize: MainAxisSize.min,
       children: [
         Container(
-          width: 10,
-          height: 10,
-          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+          width: 4,
+          height: 18,
+          decoration: BoxDecoration(
+            color: AppColors.primaryBlue,
+            borderRadius: BorderRadius.circular(99),
+          ),
         ),
-        const SizedBox(width: 6),
+        const SizedBox(width: 8),
         Text(
-          label,
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: const Color(0xFF6B7280),
-              ),
+          title,
+          style: Theme.of(context).textTheme.titleMedium?.copyWith(
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+            color: AppColors.primaryDark,
+          ),
         ),
       ],
     );
   }
 }
 
-class _ActivityList extends StatelessWidget {
-  const _ActivityList();
+class _LiveDataEmptyCard extends StatelessWidget {
+  const _LiveDataEmptyCard();
 
   @override
   Widget build(BuildContext context) {
-    final items = [
-      ('Invoice #1043 paid', 'Apartment 305 • \$1,200'),
-      ('New ticket created', 'Leaking sink • Building B'),
-      ('Lease renewed', 'Unit 12A • 12 months'),
-    ];
-
-    return Column(
-      children: items
-          .map(
-            (e) => Container(
-              margin: const EdgeInsets.only(bottom: 8),
-              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(14),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.04),
-                    blurRadius: 8,
-                    offset: const Offset(0, 3),
-                  ),
-                ],
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFEEF2FF),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: const Icon(
-                      Icons.notifications_none_rounded,
-                      color: Color(0xFF4F46E5),
-                      size: 20,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          e.$1,
-                          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                                fontWeight: FontWeight.w600,
-                                color: const Color(0xFF111827),
-                              ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          e.$2,
-                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                                color: const Color(0xFF6B7280),
-                              ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
+    return AppCard(
+      padding: const EdgeInsets.all(16),
+      child: Row(
+        children: const [
+          Icon(Icons.cloud_sync_rounded, color: AppColors.primaryBlue),
+          SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              'No live dashboard values were returned by the Finance API for this company.',
+              style: TextStyle(color: AppColors.primaryDark, fontSize: 13),
             ),
-          )
-          .toList(),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AnimatedReveal extends StatefulWidget {
+  final Widget child;
+  final int delayMs;
+
+  const _AnimatedReveal({required this.child, this.delayMs = 0});
+
+  @override
+  State<_AnimatedReveal> createState() => _AnimatedRevealState();
+}
+
+class _AnimatedRevealState extends State<_AnimatedReveal> {
+  bool _visible = false;
+
+  @override
+  void initState() {
+    super.initState();
+    Future<void>.delayed(Duration(milliseconds: widget.delayMs), () {
+      if (!mounted) return;
+      setState(() => _visible = true);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedSlide(
+      duration: const Duration(milliseconds: 450),
+      curve: Curves.easeOutCubic,
+      offset: _visible ? Offset.zero : const Offset(0, 0.08),
+      child: AnimatedOpacity(
+        duration: const Duration(milliseconds: 450),
+        curve: Curves.easeOutCubic,
+        opacity: _visible ? 1 : 0,
+        child: widget.child,
+      ),
     );
   }
 }
@@ -993,18 +1130,26 @@ class _ActivityList extends StatelessWidget {
 class _ProfileView extends StatelessWidget {
   final String? userName;
   final String? userEmail;
+  final String? userPhone;
+  final String? userProfileImagePath;
+  final String? userProfileImageUrl;
   final Future<void> Function() onLogout;
+  final Future<void> Function() onEditProfile;
 
   const _ProfileView({
     required this.userName,
     required this.userEmail,
+    required this.userPhone,
+    required this.userProfileImagePath,
+    required this.userProfileImageUrl,
     required this.onLogout,
+    required this.onEditProfile,
   });
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      color: const Color(0xFFF3F4FB),
+      color: AppColors.surfaceWhite,
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(16, 24, 16, 24),
         child: Column(
@@ -1015,9 +1160,9 @@ class _ProfileView extends StatelessWidget {
               'Profile',
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: const Color(0xFF111827),
-                  ),
+                fontWeight: FontWeight.w700,
+                color: AppColors.primaryDark,
+              ),
             ),
             const SizedBox(height: 24),
             Center(
@@ -1029,7 +1174,10 @@ class _ProfileView extends StatelessWidget {
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       gradient: const LinearGradient(
-                        colors: [Color(0xFFFFEDD5), Color(0xFFFFFBEB)],
+                        colors: [
+                          AppColors.borderSubtle,
+                          AppColors.surfaceWhite,
+                        ],
                       ),
                       boxShadow: [
                         BoxShadow(
@@ -1039,43 +1187,49 @@ class _ProfileView extends StatelessWidget {
                         ),
                       ],
                     ),
-                    child: const CircleAvatar(
+                    child: CircleAvatar(
                       radius: 44,
-                      backgroundColor: Colors.white,
-                      child: Icon(
-                        Icons.person_rounded,
-                        size: 42,
-                        color: Color(0xFFFB923C),
+                      backgroundColor: AppColors.cardBackground,
+                      child: _ProfileAvatar(
+                        imageUrl: userProfileImageUrl,
+                        imagePath: userProfileImagePath,
+                        size: 84,
                       ),
                     ),
                   ),
                   const SizedBox(height: 16),
                   Text(
-                    (userName == null || userName!.trim().isEmpty) ? 'User' : userName!.trim(),
+                    (userName == null || userName!.trim().isEmpty)
+                        ? 'User'
+                        : userName!.trim(),
                     style: const TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.w700,
-                      color: Color(0xFF111827),
+                      color: AppColors.primaryDark,
                     ),
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    (userEmail == null || userEmail!.trim().isEmpty) ? '' : userEmail!.trim(),
+                    (userEmail == null || userEmail!.trim().isEmpty)
+                        ? ''
+                        : userEmail!.trim(),
                     style: const TextStyle(
                       fontSize: 13,
-                      color: Color(0xFF6B7280),
+                      color: AppColors.mutedText,
                     ),
                   ),
+                  if (userPhone != null && userPhone!.trim().isNotEmpty) ...[
+                    const SizedBox(height: 3),
+                    Text(
+                      userPhone!.trim(),
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: AppColors.mutedText,
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 12),
-                  TextButton(
-                    onPressed: () {},
-                    style: TextButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-                      foregroundColor: const Color(0xFF2563EB),
-                      textStyle: const TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                    child: const Text('Edit Profile'),
-                  ),
+                  // Only one Edit Profile entry (in the list below).
                 ],
               ),
             ),
@@ -1083,8 +1237,9 @@ class _ProfileView extends StatelessWidget {
             Container(
               padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: AppColors.cardBackground,
                 borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: AppColors.borderSubtle),
                 boxShadow: [
                   BoxShadow(
                     color: Colors.black.withValues(alpha: 0.04),
@@ -1105,26 +1260,47 @@ class _ProfileView extends StatelessWidget {
             ),
             const SizedBox(height: 24),
             const _ProfileSectionHeader(title: 'ACCOUNT'),
-            const _ProfileMenuItem(icon: Icons.person_outline, label: 'Edit Profile'),
-            const _ProfileMenuItem(icon: Icons.lock_outline, label: 'Change Password'),
-            const _ProfileMenuItem(icon: Icons.notifications_none_rounded, label: 'Notifications'),
+            _ProfileMenuItem(
+              icon: Icons.person_outline,
+              label: 'Edit Profile',
+              onTap: () async => onEditProfile(),
+            ),
+            const _ProfileMenuItem(
+              icon: Icons.notifications_none_rounded,
+              label: 'Notifications',
+            ),
             const SizedBox(height: 12),
             const _ProfileSectionHeader(title: 'BUSINESS'),
-            const _ProfileMenuItem(icon: Icons.apartment_rounded, label: 'My Properties'),
-            const _ProfileMenuItem(icon: Icons.bookmark_border_rounded, label: 'Saved Properties'),
-            const _ProfileMenuItem(icon: Icons.insert_chart_outlined_rounded, label: 'Reports'),
+            const _ProfileMenuItem(
+              icon: Icons.apartment_rounded,
+              label: 'My Properties',
+            ),
+            const _ProfileMenuItem(
+              icon: Icons.bookmark_border_rounded,
+              label: 'Saved Properties',
+            ),
+            const _ProfileMenuItem(
+              icon: Icons.insert_chart_outlined_rounded,
+              label: 'Reports',
+            ),
             const SizedBox(height: 12),
             const _ProfileSectionHeader(title: 'SUPPORT'),
-            const _ProfileMenuItem(icon: Icons.help_outline_rounded, label: 'Help Center'),
-            const _ProfileMenuItem(icon: Icons.support_agent_rounded, label: 'Contact Support'),
+            const _ProfileMenuItem(
+              icon: Icons.help_outline_rounded,
+              label: 'Help Center',
+            ),
+            const _ProfileMenuItem(
+              icon: Icons.support_agent_rounded,
+              label: 'Contact Support',
+            ),
             const SizedBox(height: 24),
             ElevatedButton(
               onPressed: () async {
                 await onLogout();
               },
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFEF4444),
-                foregroundColor: Colors.white,
+                backgroundColor: AppColors.warningAmber,
+                foregroundColor: AppColors.cardBackground,
                 minimumSize: const Size.fromHeight(48),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(24),
@@ -1158,17 +1334,14 @@ class _ProfileStatRow extends StatelessWidget {
       children: [
         Text(
           label,
-          style: const TextStyle(
-            fontSize: 13,
-            color: Color(0xFF6B7280),
-          ),
+          style: const TextStyle(fontSize: 13, color: AppColors.mutedText),
         ),
         Text(
           value,
           style: const TextStyle(
             fontSize: 16,
             fontWeight: FontWeight.w700,
-            color: Color(0xFF111827),
+            color: AppColors.primaryDark,
           ),
         ),
       ],
@@ -1191,7 +1364,7 @@ class _ProfileSectionHeader extends StatelessWidget {
           fontSize: 12,
           fontWeight: FontWeight.w700,
           letterSpacing: 0.7,
-          color: Color(0xFF9CA3AF),
+          color: AppColors.mutedText,
         ),
       ),
     );
@@ -1201,8 +1374,9 @@ class _ProfileSectionHeader extends StatelessWidget {
 class _ProfileMenuItem extends StatelessWidget {
   final IconData icon;
   final String label;
+  final VoidCallback? onTap;
 
-  const _ProfileMenuItem({required this.icon, required this.label});
+  const _ProfileMenuItem({required this.icon, required this.label, this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -1212,20 +1386,98 @@ class _ProfileMenuItem extends StatelessWidget {
         width: 36,
         height: 36,
         decoration: BoxDecoration(
-          color: const Color(0xFFFFFBEB),
+          color: AppColors.surfaceWhite,
           borderRadius: BorderRadius.circular(12),
         ),
-        child: Icon(icon, color: const Color(0xFFFB923C), size: 20),
+        child: Icon(icon, color: AppColors.primaryBlue, size: 20),
       ),
       title: Text(
         label,
-        style: const TextStyle(
-          fontSize: 14,
-          color: Color(0xFF111827),
-        ),
+        style: const TextStyle(fontSize: 14, color: AppColors.primaryDark),
       ),
-      trailing: const Icon(Icons.chevron_right, color: Color(0xFF9CA3AF), size: 20),
-      onTap: () {},
+      trailing: const Icon(
+        Icons.chevron_right,
+        color: AppColors.mutedText,
+        size: 20,
+      ),
+      onTap: onTap ?? () {},
     );
+  }
+}
+
+class _ProfileAvatar extends StatelessWidget {
+  final String? imageUrl;
+  final String? imagePath;
+  final double size;
+
+  const _ProfileAvatar({
+    required this.imageUrl,
+    required this.imagePath,
+    required this.size,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final url = (imageUrl ?? '').trim();
+    if (url.isNotEmpty &&
+        (url.startsWith('http://') || url.startsWith('https://'))) {
+      return ClipOval(
+        child: Image(
+          image: CachedNetworkImageProvider(url),
+          width: size,
+          height: size,
+          fit: BoxFit.cover,
+          errorBuilder: (context, error, stackTrace) => Icon(
+            Icons.person_rounded,
+            size: size * 0.55,
+            color: AppColors.mutedText,
+          ),
+        ),
+      );
+    }
+    final path = (imagePath ?? '').trim();
+    if (path.isNotEmpty) {
+      try {
+        final file = File(path);
+        return ClipOval(
+          child: Image.file(
+            file,
+            width: size,
+            height: size,
+            fit: BoxFit.cover,
+            errorBuilder: (context, error, stackTrace) => Icon(
+              Icons.person_rounded,
+              size: size * 0.55,
+              color: AppColors.mutedText,
+            ),
+          ),
+        );
+      } catch (_) {
+        // Fall through to default icon.
+      }
+    }
+    return Icon(
+      Icons.person_rounded,
+      size: size * 0.55,
+      color: AppColors.warningAmber,
+    );
+  }
+}
+
+class _ResumeReloadObserver with WidgetsBindingObserver {
+  final Future<void> Function() onResume;
+
+  _ResumeReloadObserver(this.onResume);
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      // `didChangeAppLifecycleState` is synchronous; we cannot await here.
+      // Defer until after the next frame so native Android can finish flushing
+      // SharedPreferences after EditProfileActivity, then run the async reload.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        unawaited(onResume());
+      });
+    }
   }
 }

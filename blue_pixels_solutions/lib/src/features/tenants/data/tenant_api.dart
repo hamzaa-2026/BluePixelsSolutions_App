@@ -1,11 +1,13 @@
 import 'dart:convert';
+
+import '../../../core/config/app_config.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/storage/app_storage.dart';
 import '../domain/tenant_models.dart';
 
 class TenantApi {
   final String baseUrl;
-  TenantApi({this.baseUrl = 'http://91.208.122.133:8081'});
+  TenantApi({this.baseUrl = AppConfig.apiBaseUrl});
   Future<ApiClient> _client() async {
     final token = await AppStorage.getToken();
     return ApiClient(baseUrl: baseUrl, token: token);
